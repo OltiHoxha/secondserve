@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, FormEvent, PointerEvent } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Analytics } from '@vercel/analytics/react';
 import { scene } from './scene';
 import { Dropdown, usePlaces } from './Dropdown';
 import './style.css';
@@ -84,6 +85,7 @@ function App() {
       <Dropdown label="City" options={[['', 'All cities'], ...places.cities]} value={city} custom disabled={!country} onChange={setCity} /></div>
       <div className="grid">{shown.map(l => <Card key={l.id} l={l} />)}</div>{!shown.length && <p>Nothing listed here right now.</p>}</section>
     <section id="shop" className="reveal"><h2>Sell what’s left</h2><Shop /></section>
-    <footer><p>Own a business? Email <a href="mailto:hoxhawebs@gmail.com">hoxhawebs@gmail.com</a> for the shop password.</p><small>City data from <a href="https://www.geonames.org">GeoNames</a>, CC BY 4.0.</small></footer></>;
+    <footer><p>Own a business? Email <a href="mailto:hoxhawebs@gmail.com">hoxhawebs@gmail.com</a> for the shop password.</p><small>City data from <a href="https://www.geonames.org">GeoNames</a>, CC BY 4.0.</small></footer>
+    <Analytics /></>;
 }
 createRoot(document.getElementById('root')!).render(<App />);
