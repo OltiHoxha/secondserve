@@ -4,7 +4,8 @@ const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCa
 export function Dropdown({ label, options, value, onChange, disabled, custom }: { label: string; options: Option[]; value: string; onChange: (v: string) => void; disabled?: boolean; custom?: boolean }) {
   const [open, setOpen] = useState(false), [search, setSearch] = useState(''), [active, setActive] = useState(0);
   const id = useId(), root = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null);
-  const found = options.filter(o => plain(o[1]).includes(plain(search.trim()))).slice(0, 100);
+    const [limit, setLimit] = useState(100);
+  const found = options.filter(o => plain(o[1]).includes(plain(search.trim()))).slice(0, limit);
   // Lets a shop in a very small town type its name.
   if (custom && search.trim() && !found.some(o => plain(o[1]) === plain(search.trim()))) found.push([search.trim(), `Use “${search.trim()}”`]);
   const pick = (v: string) => { onChange(v); setOpen(false); button.current?.focus(); };
@@ -23,7 +24,7 @@ export function Dropdown({ label, options, value, onChange, disabled, custom }: 
         if (e.key === 'Escape') pick(value);
         if (e.key === 'Tab') setOpen(false);
       }} />
-      <ul role="listbox" id={id + 'list'} aria-label={label}>{found.map((o, i) => <li key={o[0]} id={`${id}-${i}`} role="option" aria-selected={o[0] === value} className={i === active ? 'active' : ''} onClick={() => pick(o[0])}>{o[1]}</li>)}</ul></div>}
+      <ul role="listbox" id={id + 'list'} aria-label={label} onScroll={e => { const u = e.currentTarget; if (u.scrollTop + u.clientHeight >= u.scrollHeight - 80) setLimit(found.length + 100); }}>{found.map((o, i) => <li key={o[0]} id={`${id}-${i}`} role="option" aria-selected={o[0] === value} className={i === active ? 'active' : ''} onClick={() => pick(o[0])}>{o[1]}</li>)}</ul></div>}
   </div>;
 }
 export function usePlaces(country: string) {
