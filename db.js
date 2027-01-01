@@ -1,0 +1,20 @@
+// Hosted Postgres when DATABASE_URL is set (needed on Vercel). A local PGlite database otherwise.
+export async function openDb(url = process.env.DATABASE_URL, dir = 'data') {
+  let query, close;
+  if (url) {
+    const { default: pg } = await import('pg');
+    const pool = new pg.Pool({ connectionString: url, max: 3 });
+    query = (s, a) => pool.query(s, a); close = () => pool.end();
+  } else {
+    if (process.env.VERCEL) throw new Error('DATABASE_URL is missing');
+    const { PGlite } = await import('@electric-sql/pglite');
+    const db = new PGlite(dir === null ? undefined : dir);
+    query = (s, a) => db.query(s, a); close = () => db.close();
+  }
+  for (const sql of [
+    `CREATE TABLE IF NOT EXISTS offers (id serial PRIMARY KEY, shop text NOT NULL, country text NOT NULL, city text NOT NULL, address text NOT NULL, title text NOT NULL, about text NOT NULL,
+      allergens text NOT NULL, price numeric(8,2) NOT NULL CHECK (price >= 0), left_count int NOT NULL CHECK (left_count >= 0), until timestamptz NOT NULL, photo bytea)`,
+    `CREATE TABLE IF NOT EXISTS claims (code text PRIMARY KEY, offer int NOT NULL REFERENCES offers, collected boolean NOT NULL DEFAULT false)`,
+    `CREATE TABLE IF NOT EXISTS hits (who text NOT NULL, at timestamptz NOT NULL DEFAULT now())`]) await query(sql);
+  return { q: async (s, a) => (await query(s, a)).rows, close };
+}
