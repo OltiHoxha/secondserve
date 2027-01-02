@@ -78,6 +78,51 @@ function ConfirmDialog({ open, title, description, confirmLabel = 'Delete perman
   </div>;
 }
 
+function SixDigitCodeInput({ code, setCode, readOnly = false }: { code: string; setCode: (value: string) => void; readOnly?: boolean }) {
+  const inputs = useRef<(HTMLInputElement | null)[]>([]);
+  useEffect(() => { inputs.current[0]?.focus(); }, []);
+  const updateDigit = (index: number, value: string) => {
+    const digits = code.split('');
+    const next = value.replace(/\D/g, '').slice(-1);
+    if (next) digits[index] = next;
+    else digits.splice(index, 1);
+    setCode(digits.join('').slice(0, 6));
+    if (next && index < 5) inputs.current[index + 1]?.focus();
+  };
+  return <fieldset className="code-fieldset">
+    <legend>Six-digit verification code</legend>
+    <div className="code-boxes" role="group" aria-label="Six-digit verification code">
+      {Array.from({ length: 6 }, (_, index) => <input
+        key={index}
+        ref={element => { inputs.current[index] = element; }}
+        className="code-digit"
+        type="text"
+        inputMode="numeric"
+        pattern="[0-9]*"
+        maxLength={1}
+        value={code[index] || ''}
+        readOnly={readOnly}
+        required={index === 0}
+        aria-label={\`Digit \${index + 1} of 6\`}
+        autoComplete={index === 0 ? 'one-time-code' : 'off'}
+        onChange={event => updateDigit(index, event.target.value)}
+        onKeyDown={event => {
+          if (event.key === 'Backspace' && !code[index] && index > 0) inputs.current[index - 1]?.focus();
+          if (event.key === 'ArrowLeft' && index > 0) { event.preventDefault(); inputs.current[index - 1]?.focus(); }
+          if (event.key === 'ArrowRight' && index < 5) { event.preventDefault(); inputs.current[index + 1]?.focus(); }
+        }}
+        onPaste={event => {
+          const pasted = event.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
+          if (!pasted) return;
+          event.preventDefault();
+          setCode(pasted);
+          inputs.current[Math.min(pasted.length, 5)]?.focus();
+        }}
+      />)}
+    </div>
+  </fieldset>;
+}
+
 function PasswordField({ label, value, onChange, autoComplete, placeholder, minLength = 8 }: { label: string; value: string; onChange: (v: string) => void; autoComplete: string; placeholder?: string; minLength?: number }) {
   const [visible,setVisible]=useState(false);
   return <label>{label}<span className="password-wrap"><input type={visible?'text':'password'} value={value} onChange={e=>onChange(e.target.value)} required minLength={minLength} maxLength={200} autoComplete={autoComplete} placeholder={placeholder}/><button className="password-eye" type="button" onClick={()=>setVisible(v=>!v)} aria-label={visible?'Hide password':'Show password'} title={visible?'Hide password':'Show password'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>{visible&&<path d="m4 4 16 16"/>}</svg></button></span></label>;
@@ -117,10 +162,10 @@ function Customer({ account, onLogin }: { account: CustomerAccount | null; onLog
       <h3>{mode==='register'?'Create your customer account':mode==='verify'?'Verify your email':mode==='login'?'Customer login':mode==='forgot'?'Forgot your password?':mode==='reset-code'?'Verify your reset code':'Choose a new password'}</h3>
       <label>Email address<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required maxLength={254} autoComplete="off" placeholder="you@example.com" readOnly={mode==='verify'}/></label>
       {mode==='register'&&<><label>Your name<input value={name} onChange={e=>setName(e.target.value)} required maxLength={80} autoComplete="name" placeholder="Your full name"/></label><PasswordField label="Password" value={password} onChange={setPassword} autoComplete="off" placeholder="At least 8 characters"/><PasswordField label="Confirm password" value={confirmPassword} onChange={setConfirmPassword} autoComplete="off" placeholder="Enter your password again"/><label className="terms-consent"><input type="checkbox" checked={acceptedTerms} onChange={e=>setAcceptedTerms(e.target.checked)} required/><span>I have read and agree to the <a href="/legal#privacy">Privacy Policy</a> and <a href="/legal#terms">Terms of Service</a>.</span></label></>}
-      {mode==='verify'&&<><label>Six-digit email verification code<input value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,6))} inputMode="numeric" pattern="[0-9]{6}" minLength={6} maxLength={6} required autoComplete="one-time-code" placeholder="000000"/></label><p className="fine">The code expires in 3 minutes. If it expires, go back to signup and submit again to request a new one.</p></>}
+      {mode==='verify'&&<><SixDigitCodeInput code={code} setCode={setCode}/><p className="fine">The code expires in 3 minutes. If it expires, go back to signup and submit again to request a new one.</p></>}
       {mode==='login'&&<PasswordField label="Password" value={password} onChange={setPassword} autoComplete="off" placeholder="Enter your password"/>}
       {mode==='forgot'&&<p className="fine">We'll email you a six-digit code. It expires after 3 minutes.</p>}
-      {(mode==='reset-code'||mode==='reset-password')&&<><label>Six-digit verification code<input value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,6))} inputMode="numeric" pattern="[0-9]{6}" minLength={6} maxLength={6} required autoComplete="one-time-code" placeholder="000000" readOnly={mode==='reset-password'}/></label>{mode==='reset-code'?<><p className="fine">Enter the code sent to your email. It expires in 3 minutes.</p><button type="button" className="secondary-action" onClick={resend} disabled={busy||cooldown>0}>{cooldown>0?'Resend code in '+cooldown+'s':'Resend verification code'}</button></>:<><p className="fine">Your code is verified. Choose a new password, then confirm it.</p><PasswordField label="New password" value={password} onChange={setPassword} autoComplete="off" placeholder="At least 8 characters"/><PasswordField label="Confirm new password" value={confirmPassword} onChange={setConfirmPassword} autoComplete="off" placeholder="Enter your new password again"/></>}</>}
+      {(mode==='reset-code'||mode==='reset-password')&&<><SixDigitCodeInput code={code} setCode={setCode} readOnly={mode==='reset-password'}/>{mode==='reset-code'?<><p className="fine">Enter the code sent to your email. It expires in 3 minutes.</p><button type="button" className="secondary-action" onClick={resend} disabled={busy||cooldown>0}>{cooldown>0?'Resend code in '+cooldown+'s':'Resend verification code'}</button></>:<><p className="fine">Your code is verified. Choose a new password, then confirm it.</p><PasswordField label="New password" value={password} onChange={setPassword} autoComplete="off" placeholder="At least 8 characters"/><PasswordField label="Confirm new password" value={confirmPassword} onChange={setConfirmPassword} autoComplete="off" placeholder="Enter your new password again"/></>}</>}
       <button disabled={busy}>{mode==='register'?'Continue':mode==='verify'?'Verify email and create account':mode==='login'?'Log in':mode==='forgot'?'Send verification code':mode==='reset-code'?'Verify code':'Save new password'}</button>
       {mode==='login'&&<button type="button" className="text-action" onClick={()=>switchMode('forgot')}>Forgot password?</button>}
       {mode!=='login'&&<button type="button" className="text-action" onClick={()=>switchMode('login')} disabled={busy}>Back to login</button>}
