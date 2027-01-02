@@ -55,6 +55,29 @@ function Card({ l, customer, onReserved }: { l: Listing; customer: boolean; onRe
     {msg && <p role="status"><b>{msg}</b></p>}</article>;
 }
 
+function ConfirmDialog({ open, title, description, confirmLabel = 'Delete permanently', busy = false, onCancel, onConfirm }: { open: boolean; title: string; description: string; confirmLabel?: string; busy?: boolean; onCancel: () => void; onConfirm: () => void }) {
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape' && !busy) onCancel(); };
+    document.addEventListener('keydown', close);
+    return () => document.removeEventListener('keydown', close);
+  }, [open, busy, onCancel]);
+  if (!open) return null;
+  return <div className="confirm-backdrop" onMouseDown={e => { if (e.target === e.currentTarget && !busy) onCancel(); }}>
+    <section className="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-description">
+      <div className="confirm-icon" aria-hidden="true">!</div>
+      <p className="confirm-eyebrow">RESQO · ACCOUNT ACTION</p>
+      <h2 id="confirm-title">{title}</h2>
+      <p id="confirm-description">{description}</p>
+      <div className="confirm-actions">
+        <button type="button" className="confirm-cancel" onClick={onCancel} disabled={busy}>Keep account</button>
+        <button type="button" className="confirm-delete" onClick={onConfirm} disabled={busy}>{busy ? 'Deleting…' : confirmLabel}</button>
+      </div>
+      <small>This action cannot be undone.</small>
+    </section>
+  </div>;
+}
+
 function PasswordField({ label, value, onChange, autoComplete, placeholder, minLength = 8 }: { label: string; value: string; onChange: (v: string) => void; autoComplete: string; placeholder?: string; minLength?: number }) {
   const [visible,setVisible]=useState(false);
   return <label>{label}<span className="password-wrap"><input type={visible?'text':'password'} value={value} onChange={e=>onChange(e.target.value)} required minLength={minLength} maxLength={200} autoComplete={autoComplete} placeholder={placeholder}/><button className="password-eye" type="button" onClick={()=>setVisible(v=>!v)} aria-label={visible?'Hide password':'Show password'} title={visible?'Hide password':'Show password'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>{visible&&<path d="m4 4 16 16"/>}</svg></button></span></label>;
@@ -63,7 +86,7 @@ function PasswordField({ label, value, onChange, autoComplete, placeholder, minL
 function Customer({ account, onLogin }: { account: CustomerAccount | null; onLogin: (account: CustomerAccount | null) => void }) {
   const [mode,setMode]=useState<'login'|'register'|'verify'|'forgot'|'reset-code'|'reset-password'>('register');
   const [email,setEmail]=useState(''),[name,setName]=useState(''),[password,setPassword]=useState(''),[confirmPassword,setConfirmPassword]=useState('');
-  const [code,setCode]=useState(''),[msg,say]=useState(''),[busy,wait]=useState(false),[cooldown,setCooldown]=useState(0),[acceptedTerms,setAcceptedTerms]=useState(false);
+  const [code,setCode]=useState(''),[msg,say]=useState(''),[busy,wait]=useState(false),[cooldown,setCooldown]=useState(0),[acceptedTerms,setAcceptedTerms]=useState(false),[confirmDelete,setConfirmDelete]=useState(false);
   useEffect(()=>{if(cooldown<=0)return;const timer=setTimeout(()=>setCooldown(v=>Math.max(0,v-1)),1000);return()=>clearTimeout(timer);},[cooldown]);
   const switchMode=(next:typeof mode)=>{setMode(next);say('');setPassword('');setConfirmPassword('');setCode('');setAcceptedTerms(false);};
   const run=async(e:FormEvent)=>{e.preventDefault();wait(true);say('');try{
@@ -87,7 +110,7 @@ function Customer({ account, onLogin }: { account: CustomerAccount | null; onLog
   const resend=async()=>{if(cooldown>0||busy)return;wait(true);say('');try{await api('requestPasswordReset',{email});setCooldown(30);say('A new code has been requested. Check your inbox.');}catch(err){say((err as Error).message);if((err as any).status===429)setCooldown(30)}finally{wait(false)}};
   const logout=async()=>{wait(true);try{await api('logout',{});onLogin(null);say('Logged out.')}catch(e){say((e as Error).message)}finally{wait(false)}};
   const runDelete=async()=>{wait(true);say('');try{await api('deleteCustomerAccount',{});onLogin(null);say('Your Resqo account and its stored customer data have been deleted.');}catch(e){say((e as Error).message)}finally{wait(false)}};
-  if(account)return <div><h3>Hello, {account.name}</h3><p className="fine">Your reservations are saved to your Resqo account.</p><button type="button" onClick={logout} disabled={busy}>Log out</button><button type="button" className="danger-action" disabled={busy} onClick={()=>{if(window.confirm('PERMANENTLY DELETE YOUR RESQO ACCOUNT?\\n\\nYour customer account, profile details, reservations and active sessions will be erased. Any uncollected portions will be returned to available stock. This cannot be undone.\\n\\nChoose OK to permanently delete your account, or Cancel to keep it.'))runDelete();}}>Delete my account</button><p role="status">{msg}</p></div>;
+  if(account)return <div><h3>Hello, {account.name}</h3><p className="fine">Your reservations are saved to your Resqo account.</p><button type="button" onClick={logout} disabled={busy}>Log out</button><button type="button" className="danger-action" disabled={busy} onClick={()=>setConfirmDelete(true)}>Delete my account</button><p role="status">{msg}</p><ConfirmDialog open={confirmDelete} title="Delete your account?" description="Your customer account, profile details, reservations and active sessions will be erased. Any uncollected portions will be returned to available stock." busy={busy} onCancel={()=>setConfirmDelete(false)} onConfirm={()=>{setConfirmDelete(false);void runDelete();}} /></div>;
   return <>
     <div className="auth-switch"><button type="button" className={mode==='register'?'selected':''} onClick={()=>switchMode('register')} disabled={busy}>Create account</button><button type="button" className={mode==='login'?'selected':''} onClick={()=>switchMode('login')} disabled={busy}>Log in</button></div>
     <form onSubmit={run}>
@@ -106,7 +129,7 @@ function Customer({ account, onLogin }: { account: CustomerAccount | null; onLog
   </>;
 }
 function Shop() {
-  const [account,setAccount]=useState<{name:string;country:string;city:string;address:string}|null>(null);
+  const [account,setAccount]=useState<{name:string;country:string;city:string;address:string}|null>(null),[confirmDelete,setConfirmDelete]=useState(false);
   const [name,setName]=useState(''),[password,setPassword]=useState(''),[pickupCode,setPickupCode]=useState('');
   const [f,set]=useState({title:'',about:'',allergens:'',price:'',count:'',minutes:'',photo:''});
   const [msg,say]=useState(''),[busy,wait]=useState(false),[myOffers,setMyOffers]=useState<any[]>([]);
@@ -117,10 +140,11 @@ function Shop() {
   const publish=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('publish',f);await refreshOffers();set({title:'',about:'',allergens:'',price:'',count:'',minutes:'',photo:''});(e.target as HTMLFormElement).reset();window.dispatchEvent(new Event('offers'));return 'Your food is live.';})};
   const collect=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('collect',{code:pickupCode});setPickupCode('');return 'Collected. One meal saved.';})};
   const logout=()=>run(async()=>{await api('logout',{});setAccount(null);setMyOffers([]);return 'Logged out.';});
-  const deleteAccount=()=>{if(!window.confirm('PERMANENTLY DELETE THIS SHOP ACCOUNT?\\n\\nThe shop account, login sessions, all listings, photos and every customer reservation attached to those listings will be erased. This cannot be undone.\\n\\nChoose OK to permanently delete the shop, or Cancel to keep it.'))return;run(async()=>{await api('deleteShopAccount',{});setAccount(null);setMyOffers([]);window.dispatchEvent(new Event('offers'));return 'The shop account and its stored shop data have been deleted.';});};
+  const deleteAccount=()=>setConfirmDelete(true);
+  const confirmShopDeletion=()=>{setConfirmDelete(false);run(async()=>{await api('deleteShopAccount',{});setAccount(null);setMyOffers([]);window.dispatchEvent(new Event('offers'));return 'The shop account and its stored shop data have been deleted.';});};
   if(!account)return <form onSubmit={login}><h3>Shop login</h3><label>Shop name<input value={name} onChange={e=>setName(e.target.value)} required autoComplete="username"/></label><PasswordField label="Password" value={password} onChange={setPassword} autoComplete="off" placeholder="Enter your shop password" minLength={12}/><button disabled={busy}>Log in</button><p role="status">{msg}</p><p className="fine">Shop accounts are created by the Resqo administrator.</p></form>;
   return <>
-    <div><h3>{account.name}</h3><p className="fine">{account.address}, {account.city}, {new Intl.DisplayNames(['en'],{type:'region'}).of(account.country)}</p><button type="button" onClick={logout} disabled={busy}>Log out</button><button type="button" className="danger-action" onClick={deleteAccount} disabled={busy}>Delete shop account</button></div>
+    <div><h3>{account.name}</h3><p className="fine">{account.address}, {account.city}, {new Intl.DisplayNames(['en'],{type:'region'}).of(account.country)}</p><button type="button" onClick={logout} disabled={busy}>Log out</button><button type="button" className="danger-action" onClick={deleteAccount} disabled={busy}>Delete shop account</button><ConfirmDialog open={confirmDelete} title="Delete this shop?" description="The shop account, login sessions, all listings, photos and customer reservations attached to those listings will be erased." busy={busy} onCancel={()=>setConfirmDelete(false)} onConfirm={confirmShopDeletion} /></div>
     <form onSubmit={publish}><h3>Publish surplus food</h3>
       <label>What is left?<input value={f.title} onChange={e=>set(x=>({...x,title:e.target.value}))} required maxLength={60}/></label>
       <label>Short description<input value={f.about} onChange={e=>set(x=>({...x,about:e.target.value}))} required maxLength={200}/></label>
