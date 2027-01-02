@@ -143,6 +143,11 @@ export async function openDb(url = process.env.DATABASE_URL, dir = 'data') {
     )`,
 
 
+    `CREATE TABLE IF NOT EXISTS platform_stats (
+      key text PRIMARY KEY,
+      value bigint NOT NULL DEFAULT 0
+    )`,
+    `INSERT INTO platform_stats (key,value) SELECT 'rescued_meals',count(*) FROM claims WHERE collected ON CONFLICT (key) DO NOTHING`,
     `CREATE TABLE IF NOT EXISTS rate_limits (
       who text PRIMARY KEY,
       window_start timestamptz NOT NULL DEFAULT now(),
