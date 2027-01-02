@@ -5,6 +5,11 @@ import { Dropdown, usePlaces } from './Dropdown';
 import './style.css';
 
 type Listing = { id: number; shop: string; country: string; city: string; address: string; has_photo: boolean; title: string; about: string; allergens: string; price: number; left_count: number; until: string };
+type SavedReservation = { id: number; code: string; shop: string; title: string; address: string; until: string; savedAt: number };
+const RESERVATIONS_KEY = 'resqo-reservations';
+function loadReservations(): SavedReservation[] {
+  try { const value = JSON.parse(localStorage.getItem(RESERVATIONS_KEY) || '[]'); return Array.isArray(value) ? value : []; } catch { return []; }
+}
 const ERRORS: Record<number, string> = { 401: 'Wrong shop password.', 402: 'Your subscription has ended.', 404: 'Code not found or already used.', 413: 'That photo is too big.', 415: 'That photo could not be used.', 409: 'That one is gone.', 429: 'Too many requests. Please wait before trying again.', 503: 'This is not set up yet. Check the server settings.' };
 async function api(action: string, body: object) {
   const res = await fetch('/api/' + action, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
@@ -29,12 +34,16 @@ async function shrink(file: File) {
   return c.toDataURL('image/jpeg', .72).split(',')[1];
 }
 
-function Card({ l }: { l: Listing }) {
+function Card({ l, onReserved }: { l: Listing; onReserved: (reservation: SavedReservation) => void }) {
   const [msg, set] = useState(''), [busy, wait] = useState(false);
   async function reserve() {
     wait(true);
-    try { set('Show this code at pickup: ' + (await api('reserve', { id: l.id })).code); } catch (e) { set((e as Error).message); }
-    wait(false);
+    try {
+      const { code } = await api('reserve', { id: l.id });
+      onReserved({ id: l.id, code, shop: l.shop, title: l.title, address: `${l.address}, ${l.city}`, until: l.until, savedAt: Date.now() });
+      set('Reservation saved on this device.');
+    } catch (e) { set((e as Error).message); }
+    finally { wait(false); }
   }
   return <article onPointerMove={tilt} onPointerLeave={e => (e.currentTarget.style.transform = '')}>
     {l.has_photo && <img src={`/api/photo?id=${l.id}`} alt={l.title} width="400" height="300" loading="lazy" />}<small>{l.shop}<br />{l.address}, {l.city}, {new Intl.DisplayNames(['en'], { type: 'region' }).of(l.country)}</small><h3>{l.title}</h3><p>{l.about}</p><p className="fine">Allergens: {l.allergens}</p>
@@ -73,6 +82,21 @@ function Shop() {
 function App() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [data, set] = useState<{ offers: Listing[]; saved: number }>({ offers: [], saved: 0 });
+  const [reservations, setReservations] = useState<SavedReservation[]>(loadReservations);
+  function saveReservation(reservation: SavedReservation) {
+    setReservations(current => {
+      const next = [...current, reservation];
+      try { localStorage.setItem(RESERVATIONS_KEY, JSON.stringify(next)); } catch {}
+      return next;
+    });
+  }
+  function removeReservation(savedAt: number) {
+    setReservations(current => {
+      const next = current.filter(r => r.savedAt !== savedAt);
+      try { localStorage.setItem(RESERVATIONS_KEY, JSON.stringify(next)); } catch {}
+      return next;
+    });
+  }
   const [country, setCountry] = useState(''), [city, setCity] = useState(''), places = usePlaces(country);
   const shown = data.offers.filter(l => (!country || l.country === country) && (!city || l.city === city));
   useEffect(() => {
@@ -90,10 +114,14 @@ function App() {
     <nav><b>Resqo</b><a href="#food">Find food</a><a href="#shop">For shops</a></nav>
     <header><canvas ref={canvas} aria-hidden="true" /><h1>Good food.<br />Second chance.</h1><p>Reserve today’s unsold food from shops near you, before it gets thrown away.</p><a className="cta" href="#food">See what’s left</a></header>
     <section className="steps reveal">{[['Shops list', 'A bakery posts what did not sell.'], ['You reserve', 'Take a portion and get a pickup code.'], ['Nothing wasted', 'Show the code, pay at the counter.']].map(([t, d], i) => <div key={t}><i>{i + 1}</i><h3>{t}</h3><p>{d}</p></div>)}</section>
-    <section id="food" className="reveal"><h2>Available now</h2><p>Meals rescued so far: {data.saved}</p>
+    <section id="food" className="reveal">
+      {reservations.length > 0 && <div className="reservations" aria-live="polite"><h2>Your reservations</h2><p>Your pickup codes are saved in this browser on this device. They will still be here if you refresh or reopen Resqo. Keep this device and browser data until you collect your food.</p>
+        {reservations.map((r, i) => <article key={`${r.savedAt}-${i}`}><h3>{r.title}</h3><p>{r.shop} · {r.address}</p><p><b>Pickup code: <span>{r.code}</span></b></p><p className="fine">Pickup closes at {new Date(r.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.</p><button type="button" onClick={() => removeReservation(r.savedAt)}>Remove saved code</button></article>)}
+      </div>}
+      <h2>Available now</h2><p>Meals rescued so far: {data.saved}</p>
       <div className="filters"><Dropdown label="Country" options={[['', 'All countries'], ...places.countries]} value={country} onChange={v => { setCountry(v); setCity(''); }} />
       <Dropdown label="City" options={[['', 'All cities'], ...places.cities]} value={city} custom disabled={!country} onChange={setCity} /></div>
-      <div className="grid">{shown.map(l => <Card key={l.id} l={l} />)}</div>{!shown.length && <p>Nothing listed here right now.</p>}</section>
+      <div className="grid">{shown.map(l => <Card key={l.id} l={l} onReserved={saveReservation} />)}</div>{!shown.length && <p>Nothing listed here right now.</p>}</section>
     <section id="shop" className="reveal"><h2>Sell what’s left</h2><Shop /></section>
     <footer><p>Own a business? Email <a href="mailto:hoxhawebs@gmail.com">hoxhawebs@gmail.com</a> for the shop password.</p><small>City data from <a href="https://www.geonames.org">GeoNames</a>, CC BY 4.0.</small></footer></>;
 }
