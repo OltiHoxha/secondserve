@@ -7,7 +7,7 @@ export function Dropdown({ label, options, value, onChange, disabled, custom }: 
     const [limit, setLimit] = useState(100);
   const found = options.filter(o => plain(o[1]).includes(plain(search.trim()))).slice(0, limit);
   // Lets a shop in a very small town type its name.
-  if (custom && search.trim() && !found.some(o => plain(o[1]) === plain(search.trim()))) found.push([search.trim(), `Use “${search.trim()}”`]);
+  if (custom && search.trim() && !found.some(o => plain(o[1]) === plain(search.trim()))) found.push([search.trim(), `Përdor “${search.trim()}”`]);
   const pick = (v: string) => { onChange(v); setOpen(false); button.current?.focus(); };
   useEffect(() => { document.getElementById(`${id}-${active}`)?.scrollIntoView({ block: 'nearest' }); }, [active, id]);
   useEffect(() => {
@@ -16,8 +16,8 @@ export function Dropdown({ label, options, value, onChange, disabled, custom }: 
   }, []);
   return <div className="drop" ref={root}><span id={id}>{label}</span>
     <button type="button" ref={button} className="trigger" aria-haspopup="listbox" aria-expanded={open} aria-label={label} disabled={disabled} onClick={() => { setOpen(!open); setSearch(''); setActive(0); }}>
-      {options.find(o => o[0] === value)?.[1] ?? (value || 'Choose')}</button>
-    {open && <div className="panel"><input autoFocus role="combobox" aria-expanded="true" aria-controls={id + 'list'} aria-activedescendant={`${id}-${active}`} aria-label={'Search ' + label} placeholder="Type to search" value={search}
+      {options.find(o => o[0] === value)?.[1] ?? (value || 'Zgjidhni')}</button>
+    {open && <div className="panel"><input autoFocus role="combobox" aria-expanded="true" aria-controls={id + 'list'} aria-activedescendant={`${id}-${active}`} aria-label={'Kërko ' + label} placeholder="Type to search" value={search}
       onChange={e => { setSearch(e.target.value); setActive(0); }} onKeyDown={e => {
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setActive(Math.max(0, Math.min(found.length - 1, active + (e.key === 'ArrowDown' ? 1 : -1)))); }
         if (e.key === 'Enter') { e.preventDefault(); if (found[active]) pick(found[active][0]); }
