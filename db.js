@@ -43,8 +43,10 @@ export async function openDb(url = process.env.DATABASE_URL, dir = 'data') {
       price numeric(8,2) NOT NULL CHECK (price >= 0),
       left_count int NOT NULL CHECK (left_count >= 0),
       until timestamptz NOT NULL,
-      photo bytea
+      photo bytea,
+      deleted_at timestamptz
     )`,
+    `ALTER TABLE offers ADD COLUMN IF NOT EXISTS deleted_at timestamptz`,
 
     `CREATE TABLE IF NOT EXISTS shop_accounts (
       id serial PRIMARY KEY,
@@ -111,8 +113,13 @@ export async function openDb(url = process.env.DATABASE_URL, dir = 'data') {
       offer int NOT NULL REFERENCES offers,
       customer_id int REFERENCES customer_accounts(id) ON DELETE CASCADE,
       collected boolean NOT NULL DEFAULT false,
-      created_at timestamptz NOT NULL DEFAULT now()
+      created_at timestamptz NOT NULL DEFAULT now(),
+      expires_at timestamptz NOT NULL DEFAULT ((date_trunc('day', now() AT TIME ZONE 'Europe/Pristina') + interval '1 day') AT TIME ZONE 'Europe/Pristina')
     )`,
+    `ALTER TABLE claims ADD COLUMN IF NOT EXISTS expires_at timestamptz`,
+    `UPDATE claims SET expires_at = ((date_trunc('day', created_at AT TIME ZONE 'Europe/Pristina') + interval '1 day') AT TIME ZONE 'Europe/Pristina') WHERE expires_at IS NULL`,
+    `ALTER TABLE claims ALTER COLUMN expires_at SET DEFAULT ((date_trunc('day', now() AT TIME ZONE 'Europe/Pristina') + interval '1 day') AT TIME ZONE 'Europe/Pristina')`,
+    `ALTER TABLE claims ALTER COLUMN expires_at SET NOT NULL`,
 
     `CREATE UNIQUE INDEX IF NOT EXISTS customer_accounts_email_lower_idx ON customer_accounts (lower(email)) WHERE email IS NOT NULL`,
     `CREATE TABLE IF NOT EXISTS pending_customer_registrations (
@@ -146,6 +153,8 @@ export async function openDb(url = process.env.DATABASE_URL, dir = 'data') {
     `CREATE INDEX IF NOT EXISTS claims_customer_created_idx ON claims (customer_id, created_at DESC)`,
     `CREATE INDEX IF NOT EXISTS claims_offer_idx ON claims (offer)`,
     `CREATE INDEX IF NOT EXISTS claims_collected_idx ON claims (collected) WHERE collected=true`,
+    `CREATE INDEX IF NOT EXISTS claims_expires_idx ON claims (expires_at)`,
+    `CREATE INDEX IF NOT EXISTS offers_deleted_idx ON offers (deleted_at) WHERE deleted_at IS NOT NULL`,
     `CREATE INDEX IF NOT EXISTS sessions_expires_idx ON sessions (expires_at)`,
     `CREATE INDEX IF NOT EXISTS login_challenges_expires_idx ON login_challenges (expires_at)`,
     `CREATE INDEX IF NOT EXISTS trusted_devices_expires_idx ON trusted_devices (expires_at)`,
