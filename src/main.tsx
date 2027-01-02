@@ -73,7 +73,7 @@ function ConfirmDialog({ open, title, description, confirmLabel = 'Fshi përgjit
       <p id="confirm-description">{description}</p>
       <div className="confirm-actions">
         <button type="button" className="confirm-cancel" onClick={onCancel} disabled={busy}>Mbaje llogarinë</button>
-        <button type="button" className="confirm-delete" onClick={onConfirm} disabled={busy}>{busy ? 'Deleting…' : confirmLabel}</button>
+        <button type="button" className="confirm-delete" onClick={onConfirm} disabled={busy}>{busy ? 'Duke fshirë…' : confirmLabel}</button>
       </div>
       <small>Ky veprim nuk mund të zhbëhet.</small>
     </section>
@@ -144,7 +144,7 @@ function Customer({ account, onLogin }: { account: CustomerAccount | null; onLog
   const switchMode=(next:typeof mode)=>{setMode(next);say('');setPassword('');setConfirmPassword('');setCode('');setLoginChallenge('');setRememberDevice(false);setAcceptedTerms(false);};
   const run=async(e:FormEvent)=>{e.preventDefault();wait(true);say('');try{
     if(mode==='register'){
-      if(!acceptedTerms)throw new Error('Please read and accept the Politikën e privatësisë and Kushtet e përdorimit to continue.');
+      if(!acceptedTerms)throw new Error('Ju lutemi lexoni dhe pranoni Politikën e privatësisë dhe Kushtet e përdorimit për të vazhduar.');
       if(password!==confirmPassword)throw new Error('Fjalëkalimet nuk përputhen.');
       await api('registerCustomer',{name,email,password,confirmPassword});setMode('verify');setCode('');say('Ju dërguam një kod verifikimi 6-shifror. Shkruajeni më poshtë për të përfunduar krijimin e llogarisë.');
     }else if(mode==='verify'){
@@ -156,15 +156,15 @@ function Customer({ account, onLogin }: { account: CustomerAccount | null; onLog
     }else if(mode==='login-verify'){
       const result=await api('verifyLogin',{challengeId:loginChallenge,code,rememberDevice});onLogin(result.customer);setPassword('');setLoginChallenge('');say('Mirë se u kthyet.');
     }else if(mode==='forgot'){
-      await api('requestFjalëkalimiReset',{email});setMode('reset-code');setCooldown(30);say('Nëse ekziston llogari me këtë email, është dërguar kod verifikimi. Kontrolloni kutinë hyrëse.');
+      await api('requestPasswordReset',{email});setMode('reset-code');setCooldown(30);say('Nëse ekziston llogari me këtë email, është dërguar kod verifikimi. Kontrolloni kutinë hyrëse.');
     }else if(mode==='reset-code'){
-      await api('verifyFjalëkalimiResetCode',{email,code});setMode('reset-password');setPassword('');setConfirmPassword('');say('Kodi u verifikua. Zgjidhni fjalëkalimin e ri më poshtë.');
+      await api('verifyPasswordResetCode',{email,code});setMode('reset-password');setPassword('');setConfirmPassword('');say('Kodi u verifikua. Zgjidhni fjalëkalimin e ri më poshtë.');
     }else if(mode==='reset-password'){
       if(password!==confirmPassword)throw new Error('Fjalëkalimet e reja nuk përputhen.');
-      const result=await api('resetCustomerFjalëkalimi',{email,code,password,confirmPassword});switchMode('login');say(result.message);
+      const result=await api('resetCustomerPassword',{email,code,password,confirmPassword});switchMode('login');say(result.message);
     }
   }catch(err){say((err as Error).message)}finally{wait(false)}};
-  const resend=async()=>{if(cooldown>0||busy)return;wait(true);say('');try{await api('requestFjalëkalimiReset',{email});setCooldown(30);say('U kërkua një kod i ri. Kontrolloni emailin tuaj.');}catch(err){say((err as Error).message);if((err as any).status===429)setCooldown(30)}finally{wait(false)}};
+  const resend=async()=>{if(cooldown>0||busy)return;wait(true);say('');try{await api('requestPasswordReset',{email});setCooldown(30);say('U kërkua një kod i ri. Kontrolloni emailin tuaj.');}catch(err){say((err as Error).message);if((err as any).status===429)setCooldown(30)}finally{wait(false)}};
   const logout=async()=>{wait(true);try{await api('logout',{});onLogin(null);say('Dolët nga llogaria.')}catch(e){say((e as Error).message)}finally{wait(false)}};
   const forgetDevices=async()=>{wait(true);try{await api('forgetDevices',{});say('U çkyçën të gjitha pajisjet e besuara. Herën tjetër do t’ju duhet kodi i verifikimit.')}catch(e){say((e as Error).message)}finally{wait(false)}};
   const runDelete=async()=>{wait(true);say('');try{await api('deleteCustomerAccount',{});window.location.reload();}catch(e){say((e as Error).message);wait(false)}};
@@ -172,7 +172,7 @@ function Customer({ account, onLogin }: { account: CustomerAccount | null; onLog
   return <>
     <div className="auth-switch"><button type="button" className={mode==='register'?'selected':''} onClick={()=>switchMode('register')} disabled={busy}>Krijo llogari</button><button type="button" className={mode==='login'?'selected':''} onClick={()=>switchMode('login')} disabled={busy}>Hyr</button></div>
     <form onSubmit={run}>
-      <h3>{mode==='register'?'Create your customer account':mode==='verify'?'Verify your email':mode==='login-verify'?'Verify your login':mode==='login'?'Customer login':mode==='forgot'?'Forgot your password?':mode==='reset-code'?'Verify your reset code':'Choose a new password'}</h3>
+      <h3>{mode==='register'?'Krijo llogarinë e klientit':mode==='verify'?'Verifiko emailin':mode==='login-verify'?'Verifiko hyrjen':mode==='login'?'Hyrja e klientit':mode==='forgot'?'Rivendos fjalëkalimin':mode==='reset-code'?'Verifiko kodin':'Zgjidh fjalëkalim të ri'}</h3>
       <label>Adresa e emailit<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required maxLength={254} autoComplete="off" placeholder="ju@example.com" readOnly={mode==='verify'||mode==='login-verify'}/></label>
       {mode==='register'&&<><label>Emri juaj<input value={name} onChange={e=>setName(e.target.value)} required maxLength={80} autoComplete="name" placeholder="Emri dhe mbiemri"/></label><PasswordField label="Fjalëkalimi" value={password} onChange={setPassword} autoComplete="off" placeholder="Të paktën 8 karaktere"/><PasswordField label="Konfirmo fjalëkalimin" value={confirmPassword} onChange={setConfirmPassword} autoComplete="off" placeholder="Shkruani përsëri fjalëkalimin"/><label className="terms-consent"><input type="checkbox" checked={acceptedTerms} onChange={e=>setAcceptedTerms(e.target.checked)} required/><span>Kam lexuar dhe pajtohem me <a href="/legal#privacy">Politikën e privatësisë</a> dhe <a href="/legal#terms">Kushtet e përdorimit</a>.</span></label></>}
       {mode==='verify'&&<><SixDigitCodeInput code={code} setCode={setCode}/><p className="fine">Kodi skadon pas 3 minutash. Nëse skadon, kthehuni te regjistrimi dhe dërgoni kërkesën përsëri.</p></>}
@@ -238,8 +238,8 @@ function Admin() {
   const run=async(fn:()=>Promise<string>)=>{wait(true);try{say(await fn())}catch(e){say((e as Error).message)}finally{wait(false)}};
   const refresh=async()=>{const results=await Promise.all([api('adminShops',{}),api('adminOffers',{})]);setShops(results[0].shops);setOffers(results[1].offers);};
   useEffect(()=>{api('me',{}).then(r=>{if(r.role==='admin'){setRole(true);refresh().catch(e=>say(e.message));}}).catch(()=>{});},[]);
-  const login=(e:FormEvent)=>{e.preventDefault();run(async()=>{const result=await api('login',{role:'admin',password});if(result.verificationRequired){setLoginChallenge(result.challengeId);setLoginCode('');setRememberDevice(false);return 'Ju dërguam një kod 6-shifror në the administrator email.';}setRole(true);setPassword('');await refresh();return 'Qasja e administratorit u lejua.';})};
-  const verifyAdminLogin=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('verifyLogin',{challengeId:loginChallenge,code:loginCode,rememberDevice});setRole(true);setPassword('');setLoginChallenge('');setLoginCode('');await refresh();return 'Admin access granted.';})};
+  const login=(e:FormEvent)=>{e.preventDefault();run(async()=>{const result=await api('login',{role:'admin',password});if(result.verificationRequired){setLoginChallenge(result.challengeId);setLoginCode('');setRememberDevice(false);return 'Ju dërguam një kod 6-shifror në emailin e administratorit.';}setRole(true);setPassword('');await refresh();return 'Qasja e administratorit u lejua.';})};
+  const verifyAdminLogin=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('verifyLogin',{challengeId:loginChallenge,code:loginCode,rememberDevice});setRole(true);setPassword('');setLoginChallenge('');setLoginCode('');await refresh();return 'Qasja e administratorit u lejua.';})};
   const create=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('createShop',form);setForm({name:'',password:'',country:'XK',city:'Pristina',address:''});(e.target as HTMLFormElement).reset();await refresh();return 'Llogaria e dyqanit u krijua.';})};
   const logout=()=>run(async()=>{await api('logout',{});setRole(false);return 'Dolët nga llogaria.';});
   const forgetDevices=()=>run(async()=>{await api('forgetDevices',{});return 'U çkyçën të gjitha pajisjet e besuara të administratorit.';});
