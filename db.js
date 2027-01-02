@@ -53,9 +53,13 @@ export async function openDb(url = process.env.DATABASE_URL, dir = 'data') {
       country text NOT NULL,
       city text NOT NULL,
       address text NOT NULL,
+      email text,
       active boolean NOT NULL DEFAULT true,
       created_at timestamptz NOT NULL DEFAULT now()
     )`,
+
+    `ALTER TABLE shop_accounts ADD COLUMN IF NOT EXISTS email text`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS shop_accounts_email_lower_idx ON shop_accounts (lower(email)) WHERE email IS NOT NULL`,
 
     `CREATE TABLE IF NOT EXISTS customer_accounts (
       id serial PRIMARY KEY,
@@ -72,11 +76,35 @@ export async function openDb(url = process.env.DATABASE_URL, dir = 'data') {
       shop_id int REFERENCES shop_accounts(id) ON DELETE CASCADE,
       customer_id int REFERENCES customer_accounts(id) ON DELETE CASCADE,
       admin_password_hash text,
+      mfa_verified boolean NOT NULL DEFAULT false,
       expires_at timestamptz NOT NULL,
       created_at timestamptz NOT NULL DEFAULT now()
     )`,
 
     `ALTER TABLE sessions ADD COLUMN IF NOT EXISTS admin_password_hash text`,
+    `ALTER TABLE sessions ADD COLUMN IF NOT EXISTS mfa_verified boolean NOT NULL DEFAULT false`,
+
+    `CREATE TABLE IF NOT EXISTS login_challenges (
+      challenge_hash text PRIMARY KEY,
+      role text NOT NULL CHECK (role IN ('admin', 'shop', 'customer')),
+      shop_id int REFERENCES shop_accounts(id) ON DELETE CASCADE,
+      customer_id int REFERENCES customer_accounts(id) ON DELETE CASCADE,
+      code_hash text NOT NULL,
+      expires_at timestamptz NOT NULL,
+      attempts int NOT NULL DEFAULT 0,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )`,
+
+    `CREATE TABLE IF NOT EXISTS trusted_devices (
+      token_hash text PRIMARY KEY,
+      role text NOT NULL CHECK (role IN ('admin', 'shop', 'customer')),
+      shop_id int REFERENCES shop_accounts(id) ON DELETE CASCADE,
+      customer_id int REFERENCES customer_accounts(id) ON DELETE CASCADE,
+      admin_password_hash text,
+      expires_at timestamptz NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      last_used_at timestamptz NOT NULL DEFAULT now()
+    )`,
 
     `CREATE TABLE IF NOT EXISTS claims (
       code text PRIMARY KEY,
@@ -119,6 +147,11 @@ export async function openDb(url = process.env.DATABASE_URL, dir = 'data') {
     `CREATE INDEX IF NOT EXISTS claims_offer_idx ON claims (offer)`,
     `CREATE INDEX IF NOT EXISTS claims_collected_idx ON claims (collected) WHERE collected=true`,
     `CREATE INDEX IF NOT EXISTS sessions_expires_idx ON sessions (expires_at)`,
+    `CREATE INDEX IF NOT EXISTS login_challenges_expires_idx ON login_challenges (expires_at)`,
+    `CREATE INDEX IF NOT EXISTS trusted_devices_expires_idx ON trusted_devices (expires_at)`,
+    `CREATE INDEX IF NOT EXISTS trusted_devices_customer_idx ON trusted_devices (customer_id, created_at DESC)`,
+    `CREATE INDEX IF NOT EXISTS trusted_devices_shop_idx ON trusted_devices (shop_id, created_at DESC)`,
+    `CREATE INDEX IF NOT EXISTS trusted_devices_role_idx ON trusted_devices (role, created_at DESC)`,
     `CREATE INDEX IF NOT EXISTS sessions_customer_created_idx ON sessions (customer_id, created_at DESC)`,
     `CREATE INDEX IF NOT EXISTS sessions_shop_created_idx ON sessions (shop_id, created_at DESC)`,
     `CREATE INDEX IF NOT EXISTS sessions_role_created_idx ON sessions (role, created_at DESC)`,
