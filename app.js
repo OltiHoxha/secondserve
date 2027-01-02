@@ -18,7 +18,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       ON CONFLICT (who) DO UPDATE SET
       hits = CASE WHEN rate_limits.window_start <= now() - ($3 * interval '1 second') THEN 1 ELSE rate_limits.hits + 1 END,
       window_start = CASE WHEN rate_limits.window_start <= now() - ($3 * interval '1 second') THEN now() ELSE rate_limits.window_start END
-      RETURNING hits`, [who, max, window]);
+      RETURNING hits`, [who, window]);
     if (row.hits > max) throw 429;
     if (Date.now() - lastRateLimitCleanup > 3600000) {
       lastRateLimitCleanup = Date.now();
@@ -144,7 +144,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       await limit('password-reset-code:' + ip, 10, 600);
       if (!customerPasswordSecret || customerPasswordSecret.length < 32) throw 503;
       const email=text(b.email,254)?.toLowerCase(), code=typeof b.code==='string'?b.code.trim():'';
-      if(!email||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||!/^\\d{6}$/.test(code)) throw 400;
+      if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!/^\d{6}$/.test(code)) throw 400;
       const [reset]=await db.q('SELECT code_hash FROM customer_password_resets WHERE email=$1 AND expires_at>now() AND attempts<5',[email]);
       if(!reset) throw 401;
       const supplied=createHmac('sha256',customerPasswordSecret).update('password-reset:'+code).digest('hex');
@@ -273,23 +273,44 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
     },
     collect: async (b, ip, req) => {
       const account=await session(req,'shop');
-      const attemptKey='badcode'+ip;
-      if(await count(attemptKey)>=10) throw 429;
+      await limit('collect-shop:' + account.shop_id, 60, 600);
+      await limit('collect-ip:' + ip, 30, 600);
+      const code=typeof b.code==='string'?b.code.trim().toUpperCase():'';
+      if(!/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(code)) throw 400;
       const [row]=await db.q(`UPDATE claims SET collected=true WHERE code=$1 AND NOT collected
-        AND offer IN (SELECT id FROM offers WHERE shop=$2) RETURNING code`,[String(b.code??'').trim().toUpperCase(),account.name]);
-      if(!row){await hit(attemptKey);throw 404;} return {};
+        AND offer IN (SELECT id FROM offers WHERE shop=$2) RETURNING code`,[code,account.name]);
+      if(!row) throw 404;
+      return {};
     }
   };
   return async function handler(req,res) {
     const send=(status,data)=>{res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(data));};
     try {
-      const url=new URL(req.url,'http://x'),action=url.pathname.split('/').pop();
-      if(req.method==='GET'&&action==='offers') return send(200,{offers:await db.q(`SELECT id,shop,country,city,address,title,about,allergens,price::float,left_count,until,photo IS NOT NULL AS has_photo FROM offers WHERE until>now() ORDER BY until LIMIT 200`),saved:(await db.q('SELECT count(*)::int AS n FROM claims WHERE collected'))[0].n});
-      if(req.method==='GET'&&action==='photo'){const [row]=await db.q('SELECT photo FROM offers WHERE id=$1 AND until>now()',[Number(url.searchParams.get('id'))|0]);if(!row?.photo)throw 404;res.writeHead(200,{'content-type':'image/jpeg','cache-control':'public,max-age=300'});return res.end(Buffer.from(row.photo));}
-      if(req.method!=='POST'||!Object.hasOwn(routes,action)||!req.headers['content-type']?.startsWith('application/json')) throw 404;
-      let body=req.body;if(body===undefined){let raw='';for await(const c of req){raw+=c;if(raw.length>600000)throw 413;}body=JSON.parse(raw);}
-      if(!body||typeof body!=='object')throw 400;
-      const ip=(process.env.VERCEL&&req.headers['x-real-ip'])||req.socket.remoteAddress;
+      const url=new URL(req.url,'http://x');
+      const parts=url.pathname.split('/').filter(Boolean);
+      if(parts.length!==2 || parts[0]!=='api') throw 404;
+      const action=parts[1], ip=clientIp(req);
+      if(req.method==='POST'){
+        const origin=req.headers.origin;
+        if(origin){let parsed;try{parsed=new URL(origin);}catch{throw 403;}if(parsed.host!==req.headers.host)throw 403;}
+        if(req.headers['sec-fetch-site']==='cross-site') throw 403;
+      }
+      await limit('api-global:' + ip, 180, 60);
+      if(req.method==='GET'&&action==='offers'){
+        await limit('api-offers:' + ip, 60, 60);
+        return send(200,{offers:await db.q(`SELECT id,shop,country,city,address,title,about,allergens,price::float,left_count,until,photo IS NOT NULL AS has_photo FROM offers WHERE until>now() ORDER BY until LIMIT 200`),saved:(await db.q('SELECT count(*)::int AS n FROM claims WHERE collected'))[0].n});
+      }
+      if(req.method==='GET'&&action==='photo'){
+        await limit('api-photo:' + ip, 90, 60);
+        const id=Number(url.searchParams.get('id'));if(!Number.isSafeInteger(id)||id<1)throw 400;
+        const [row]=await db.q('SELECT photo FROM offers WHERE id=$1 AND until>now()',[id]);if(!row?.photo)throw 404;
+        res.writeHead(200,{'content-type':'image/jpeg','cache-control':'public,max-age=300','x-content-type-options':'nosniff'});return res.end(Buffer.from(row.photo));
+      }
+      if(req.method!=='POST'||!Object.hasOwn(routes,action)||req.headers['content-type']!=='application/json') throw 404;
+      let body=req.body;
+      if(body===undefined){let raw='';for await(const c of req){raw+=c;if(Buffer.byteLength(raw)>550000)throw 413;}body=JSON.parse(raw);}
+      if(!body||typeof body!=='object'||Array.isArray(body))throw 400;
+      if(Buffer.byteLength(JSON.stringify(body))>550000)throw 413;
       send(200,await routes[action](body,ip,req,res));
     } catch(e) {
       if(typeof e!=='number') console.error(e.message);
