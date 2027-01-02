@@ -13,10 +13,12 @@ const scrypt = async (...args) => {
 const hash = s => createHash('sha256').update(String(s ?? '')).digest();
 const text = (v, max) => typeof v === 'string' && v.trim() && v.trim().length <= max ? v.trim() : null;
 const cookieName = 'resqo_session';
+const deviceCookieName = 'resqo_device';
 const sessionDays = 7;
+const trustedDeviceDays = 30;
 
-export function createHandler(db, { adminPassword, customerPasswordSecret, smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom, key, fetchFn = fetch, sendEmailFn = sendSmtpEmail }) {
-  const sendMail = (to, subject, code, purpose) => sendEmailFn({ host:smtpHost, port:smtpPort, user:smtpUser, pass:smtpPass, from:smtpFrom, to, subject, text:'Your Resqo ' + purpose + ' code is ' + code + '. It expires in 3 minutes. If you did not request this, ignore this email.', html:'<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#14251b"><h2>' + (purpose === 'email verification' ? 'Verify your Resqo email' : 'Reset your Resqo password') + '</h2><p>Enter this verification code in Resqo:</p><p style="font-size:32px;font-weight:bold;letter-spacing:8px">' + code + '</p><p>This code expires in 3 minutes.</p><p>If you did not request this, ignore this email.</p></div>' });
+export function createHandler(db, { adminPassword, adminEmail, customerPasswordSecret, smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom, key, fetchFn = fetch, sendEmailFn = sendSmtpEmail }) {
+  const sendMail = (to, subject, code, purpose) => sendEmailFn({ host:smtpHost, port:smtpPort, user:smtpUser, pass:smtpPass, from:smtpFrom, to, subject, text:'Your Resqo ' + purpose + ' code is ' + code + '. It expires in 3 minutes. If you did not request this, ignore this email.', html:'<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#14251b"><h2>' + (purpose === 'email verification' ? 'Verify your Resqo email' : purpose === 'login verification' ? 'Verify your Resqo login' : 'Reset your Resqo password') + '</h2><p>Enter this verification code in Resqo:</p><p style="font-size:32px;font-weight:bold;letter-spacing:8px">' + code + '</p><p>This code expires in 3 minutes.</p><p>If you did not request this, ignore this email.</p></div>' });
   let lastRateLimitCleanup = 0;
   async function limit(who, max, windowSeconds = 600) {
     const bucket = createHmac('sha256', String(customerPasswordSecret || adminPassword || 'resqo-rate-limit-v1')).update(String(who)).digest('hex');
@@ -38,6 +40,8 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
         await db.q('DELETE FROM sessions WHERE expires_at < now()');
         await db.q("DELETE FROM pending_customer_registrations WHERE expires_at < now()");
         await db.q("DELETE FROM customer_password_resets WHERE expires_at < now()");
+        await db.q("DELETE FROM login_challenges WHERE expires_at < now()");
+        await db.q("DELETE FROM trusted_devices WHERE expires_at < now()");
         await db.q("DELETE FROM offers WHERE until < now() - interval '1 day' AND NOT EXISTS (SELECT 1 FROM claims WHERE claims.offer=offers.id)");
       }
     }
@@ -46,18 +50,26 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
     const candidate = process.env.VERCEL ? String(req.headers['x-real-ip'] || '') : String(req.socket?.remoteAddress || '');
     return isIP(candidate) ? candidate : 'unknown';
   };
-  const getCookie = req => {
-    const item=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(cookieName+'='));
+  const getCookieValue = (req, name) => {
+    const item=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(name+'='));
     if(!item) return null;
-    try { return decodeURIComponent(item.slice(cookieName.length+1)); } catch { return null; }
+    try { return decodeURIComponent(item.slice(name.length+1)); } catch { return null; }
   };
+  const getCookie = req => getCookieValue(req, cookieName);
+  const getDeviceCookie = req => getCookieValue(req, deviceCookieName);
+  const appendCookie = (res, value) => {
+    const existing = res.getHeader('Set-Cookie');
+    res.setHeader('Set-Cookie', [...(Array.isArray(existing) ? existing : existing ? [existing] : []), value]);
+  };
+  const adminSessionFingerprint = () => createHmac('sha256', String(customerPasswordSecret || 'resqo-admin-session-v1')).update(String(adminPassword || '')).digest('hex');
+  const clearDeviceCookie = res => appendCookie(res, `${deviceCookieName}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`);
   async function session(req, role) {
     const token = getCookie(req);
     if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) throw 401;
     const [row] = await db.q(`SELECT s.role, s.shop_id, s.customer_id, a.name, a.country, a.city, a.address, c.full_name, c.email
       FROM sessions s LEFT JOIN shop_accounts a ON a.id=s.shop_id
       LEFT JOIN customer_accounts c ON c.id=s.customer_id
-      WHERE s.token_hash=$1 AND s.expires_at > now() AND ((s.role='admin' AND s.admin_password_hash=$2) OR (s.role='shop' AND a.active=true) OR (s.role='customer' AND c.id IS NOT NULL))`, [hash(token).toString('hex'), createHmac('sha256', String(customerPasswordSecret || 'resqo-admin-session-v1')).update(String(adminPassword || '')).digest('hex')]);
+      WHERE s.token_hash=$1 AND s.expires_at > now() AND s.mfa_verified=true AND ((s.role='admin' AND s.admin_password_hash=$2) OR (s.role='shop' AND a.active=true) OR (s.role='customer' AND c.id IS NOT NULL))`, [hash(token).toString('hex'), adminSessionFingerprint()]);
     if (!row || (role && row.role !== role)) throw 401;
     return row;
   }
@@ -66,10 +78,56 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
     else if (role === 'shop') await db.q(`DELETE FROM sessions WHERE shop_id=$1 AND token_hash IN (SELECT token_hash FROM sessions WHERE shop_id=$1 ORDER BY created_at DESC OFFSET 4)`, [shopId]);
     else await db.q(`DELETE FROM sessions WHERE role='admin' AND token_hash IN (SELECT token_hash FROM sessions WHERE role='admin' ORDER BY created_at DESC OFFSET 4)`);
     const token = randomBytes(32).toString('base64url');
-    await db.q('INSERT INTO sessions (token_hash, role, shop_id, customer_id, admin_password_hash, expires_at) VALUES ($1,$2,$3,$4,$5,now()+interval \'7 days\')', [hash(token).toString('hex'), role, shopId, customerId, role === 'admin' ? createHmac('sha256', String(customerPasswordSecret || 'resqo-admin-session-v1')).update(String(adminPassword)).digest('hex') : null]);
-    res.setHeader('Set-Cookie', `${cookieName}=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${sessionDays * 86400}`);
+    await db.q('INSERT INTO sessions (token_hash, role, shop_id, customer_id, admin_password_hash, mfa_verified, expires_at) VALUES ($1,$2,$3,$4,$5,true,now()+interval \'7 days\')', [hash(token).toString('hex'), role, shopId, customerId, role === 'admin' ? adminSessionFingerprint() : null]);
+    appendCookie(res, `${cookieName}=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${sessionDays * 86400}`);
   }
-  const clearSession = res => res.setHeader('Set-Cookie', `${cookieName}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`);
+  async function issueTrustedDevice(res, role, shopId = null, customerId = null) {
+    await db.q('DELETE FROM trusted_devices WHERE expires_at < now()');
+    if (role === 'customer') await db.q('DELETE FROM trusted_devices WHERE customer_id=$1 AND token_hash IN (SELECT token_hash FROM trusted_devices WHERE customer_id=$1 ORDER BY created_at DESC OFFSET 9)', [customerId]);
+    else if (role === 'shop') await db.q('DELETE FROM trusted_devices WHERE shop_id=$1 AND token_hash IN (SELECT token_hash FROM trusted_devices WHERE shop_id=$1 ORDER BY created_at DESC OFFSET 9)', [shopId]);
+    else await db.q("DELETE FROM trusted_devices WHERE role='admin' AND token_hash IN (SELECT token_hash FROM trusted_devices WHERE role='admin' ORDER BY created_at DESC OFFSET 9)");
+    const token = randomBytes(32).toString('base64url');
+    await db.q("INSERT INTO trusted_devices (token_hash,role,shop_id,customer_id,admin_password_hash,expires_at) VALUES ($1,$2,$3,$4,$5,now()+interval '30 days')", [hash(token).toString('hex'), role, shopId, customerId, role === 'admin' ? adminSessionFingerprint() : null]);
+    appendCookie(res, `${deviceCookieName}=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${trustedDeviceDays * 86400}`);
+  }
+  async function hasTrustedDevice(req, role, shopId = null, customerId = null) {
+    const token = getDeviceCookie(req);
+    if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) return false;
+    const [device] = await db.q(`SELECT d.token_hash FROM trusted_devices d
+      LEFT JOIN shop_accounts a ON a.id=d.shop_id LEFT JOIN customer_accounts c ON c.id=d.customer_id
+      WHERE d.token_hash=$1 AND d.role=$2 AND d.expires_at>now()
+      AND ((d.role='admin' AND d.admin_password_hash=$3)
+        OR (d.role='shop' AND d.shop_id=$4 AND a.active=true)
+        OR (d.role='customer' AND d.customer_id=$5 AND c.id IS NOT NULL))`,
+      [hash(token).toString('hex'), role, adminSessionFingerprint(), shopId, customerId]);
+    if (!device) return false;
+    await db.q('UPDATE trusted_devices SET last_used_at=now() WHERE token_hash=$1', [device.token_hash]);
+    return true;
+  }
+  const clearSession = res => appendCookie(res, `${cookieName}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`);
+  async function startLoginVerification(ip, role, email, shopId = null, customerId = null) {
+    if (!customerPasswordSecret || customerPasswordSecret.length < 32 || !smtpUser || !smtpPass || !smtpFrom) throw 503;
+    if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) throw 428;
+    await limit('login-code-ip:' + ip, 10, 600);
+    await limit('login-code-account:' + role + ':' + (customerId || shopId || 'admin'), 5, 600);
+    const code = String(randomInt(100000, 1000000));
+    const challengeId = randomBytes(32).toString('base64url');
+    const codeHash = createHmac('sha256', customerPasswordSecret).update('login:' + role + ':' + code).digest('hex');
+    const challengeHash = hash(challengeId).toString('hex');
+    await db.q("INSERT INTO login_challenges (challenge_hash,role,shop_id,customer_id,code_hash,expires_at,attempts) VALUES ($1,$2,$3,$4,$5,now()+interval '3 minutes',0)", [challengeHash, role, shopId, customerId, codeHash]);
+    try { await sendMail(email, 'Your Resqo login verification code', code, 'login verification'); }
+    catch (error) {
+      await db.q('DELETE FROM login_challenges WHERE challenge_hash=$1', [challengeHash]);
+      console.error('SMTP login verification delivery failed:', error.message);
+      throw 502;
+    }
+    const [local, domain] = email.split('@');
+    return { verificationRequired:true, challengeId, emailHint:local.slice(0,1) + '•••@' + domain };
+  }
+  async function finishLogin(req, res, role, shopId = null, customerId = null, rememberDevice = false) {
+    if (rememberDevice) await issueTrustedDevice(res, role, shopId, customerId);
+    await issueSession(res, role, shopId, customerId);
+  }
   async function verifyPassword(password, encoded) {
     const [salt, expected] = String(encoded).split(':');
     if (!/^[a-f0-9]{32}$/i.test(salt || '') || !/^[a-f0-9]{128}$/i.test(expected || '')) return false;
@@ -89,25 +147,65 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
         if (!adminPassword || adminPassword.length < 16) throw 503;
         const supplied = String(b.password ?? '');
         if (supplied.length > 200 || supplied.length < 16 || !timingSafeEqual(hash(supplied), hash(adminPassword))) { await limit('bad-admin:' + ip, 5, 600); throw 401; }
-        await issueSession(res, 'admin');
-        return { role: 'admin' };
+        const email = text(adminEmail || smtpUser, 254)?.toLowerCase();
+        if (await hasTrustedDevice(req, 'admin')) { await issueSession(res, 'admin'); return { role:'admin' }; }
+        return startLoginVerification(ip, 'admin', email);
       }
       if (b.role === 'customer') {
         const email = text(b.email, 254)?.toLowerCase();
-        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof b.password !== 'string' || b.password.length < 8 || b.password.length > 200) throw 400;
+        if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || typeof b.password !== 'string' || b.password.length < 8 || b.password.length > 200) throw 400;
         await limit('customer-login-email:' + email, 10, 600);
         const [account] = await db.q('SELECT id, email, full_name, password_hash FROM customer_accounts WHERE lower(email)=lower($1)', [email]);
         if (!account || !(await verifyPassword(b.password, account.password_hash))) { await limit('bad-customer-login:' + ip, 5, 600); throw 401; }
-        await issueSession(res, 'customer', null, account.id);
-        return { role: 'customer', customer: { email: account.email, name: account.full_name || account.email.split('@')[0] } };
+        if (await hasTrustedDevice(req, 'customer', null, account.id)) { await issueSession(res, 'customer', null, account.id); return { role:'customer', customer:{ email:account.email, name:account.full_name || account.email.split('@')[0] } }; }
+        return startLoginVerification(ip, 'customer', account.email, null, account.id);
       }
       const username = text(b.name, 60);
       if (!username || typeof b.password !== 'string' || b.password.length < 12 || b.password.length > 200) throw 400;
       await limit('shop-login-name:' + username.toLowerCase(), 10, 600);
-      const [account] = await db.q('SELECT id, password_hash FROM shop_accounts WHERE lower(name)=lower($1) AND active=true', [username]);
+      const [account] = await db.q('SELECT id, password_hash, email FROM shop_accounts WHERE lower(name)=lower($1) AND active=true', [username]);
       if (!account || !(await verifyPassword(b.password, account.password_hash))) { await limit('bad-shop-login:' + ip, 5, 600); throw 401; }
-      await issueSession(res, 'shop', account.id);
-      return { role: 'shop' };
+      if (!account.email) throw 428;
+      if (await hasTrustedDevice(req, 'shop', account.id, null)) { await issueSession(res, 'shop', account.id); return { role:'shop' }; }
+      return startLoginVerification(ip, 'shop', account.email, account.id, null);
+    },
+    verifyLogin: async (b, ip, req, res) => {
+      await limit('login-verify-ip:' + ip, 10, 600);
+      const challengeId = typeof b.challengeId === 'string' ? b.challengeId : '';
+      const code = typeof b.code === 'string' ? b.code.trim() : '';
+      if (!/^[A-Za-z0-9_-]{43}$/.test(challengeId) || !/^\\d{6}$/.test(code)) throw 400;
+      const challengeHash = hash(challengeId).toString('hex');
+      const [challenge] = await db.q('SELECT role,shop_id,customer_id,code_hash FROM login_challenges WHERE challenge_hash=$1 AND expires_at>now() AND attempts<5', [challengeHash]);
+      if (!challenge) throw 401;
+      const supplied = createHmac('sha256', customerPasswordSecret).update('login:' + challenge.role + ':' + code).digest('hex');
+      const expected = Buffer.from(challenge.code_hash, 'hex'), actual = Buffer.from(supplied, 'hex');
+      if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+        await db.q('UPDATE login_challenges SET attempts=LEAST(attempts+1,5) WHERE challenge_hash=$1 AND attempts<5', [challengeHash]);
+        throw 401;
+      }
+      const [consumed] = await db.q('DELETE FROM login_challenges WHERE challenge_hash=$1 AND code_hash=$2 AND expires_at>now() AND attempts<5 RETURNING role,shop_id,customer_id', [challengeHash, challenge.code_hash]);
+      if (!consumed) throw 401;
+      if (consumed.role === 'shop') {
+        const [active] = await db.q('SELECT id FROM shop_accounts WHERE id=$1 AND active=true', [consumed.shop_id]);
+        if (!active) throw 401;
+      } else if (consumed.role === 'customer') {
+        const [active] = await db.q('SELECT id FROM customer_accounts WHERE id=$1', [consumed.customer_id]);
+        if (!active) throw 401;
+      } else if (!adminPassword || adminPassword.length < 16) throw 503;
+      await finishLogin(req, res, consumed.role, consumed.shop_id, consumed.customer_id, b.rememberDevice === true);
+      if (consumed.role === 'customer') {
+        const [account] = await db.q('SELECT email,full_name FROM customer_accounts WHERE id=$1', [consumed.customer_id]);
+        return { role:'customer', customer:{ email:account.email, name:account.full_name || account.email.split('@')[0] } };
+      }
+      return { role:consumed.role };
+    },
+    forgetDevices: async (b, ip, req, res) => {
+      const account = await session(req);
+      if (account.role === 'customer') await db.q('DELETE FROM trusted_devices WHERE customer_id=$1', [account.customer_id]);
+      else if (account.role === 'shop') await db.q('DELETE FROM trusted_devices WHERE shop_id=$1', [account.shop_id]);
+      else await db.q("DELETE FROM trusted_devices WHERE role='admin'");
+      clearDeviceCookie(res);
+      return { revoked:true };
     },
     registerCustomer: async (b, ip) => {
       await limit('customer-register:' + ip, 5, 600);
@@ -208,6 +306,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
         [email, reset.code_hash, await passwordHash(password), fingerprint]);
       if (!changed) throw 401;
       await db.q('DELETE FROM sessions WHERE customer_id=$1', [changed.id]);
+      await db.q('DELETE FROM trusted_devices WHERE customer_id=$1', [changed.id]);
       return { message: 'Password changed. Please log in with your new password.' };
     },
     logout: async (b, ip, req, res) => {
@@ -269,24 +368,24 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
     createShop: async (b, ip, req) => {
       await session(req, 'admin');
       await limit('create-shop:' + ip, 20, 600);
-      const name=text(b.name,60), country=Object.hasOwn(countries,b.country)?b.country:null, city=text(b.city,100), address=text(b.address,120);
-      if (!name || !country || !city || !address || typeof b.password!=='string' || b.password.length<12 || b.password.length>200) throw 400;
+      const name=text(b.name,60), email=text(b.email,254)?.toLowerCase(), country=Object.hasOwn(countries,b.country)?b.country:null, city=text(b.city,100), address=text(b.address,120);
+      if (!name || !email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || !country || !city || !address || typeof b.password!=='string' || b.password.length<12 || b.password.length>200) throw 400;
       const [existing]=await db.q('SELECT id FROM shop_accounts WHERE lower(name)=lower($1)',[name]);
       if(existing) throw 409;
-      await db.q('INSERT INTO shop_accounts (name,password_hash,country,city,address) VALUES ($1,$2,$3,$4,$5)',[name,await passwordHash(b.password),country,city,address]);
+      await db.q('INSERT INTO shop_accounts (name,password_hash,country,city,address,email) VALUES ($1,$2,$3,$4,$5,$6)',[name,await passwordHash(b.password),country,city,address,email]);
       return {};
     },
     adminShops: async (b, ip, req) => {
       await session(req,'admin');
       await limit('admin-list-shops:' + ip, 60, 600);
-      return { shops: await db.q('SELECT id,name,country,city,address,active,created_at FROM shop_accounts ORDER BY name LIMIT 500') };
+      return { shops: await db.q('SELECT id,name,country,city,address,email,active,created_at FROM shop_accounts ORDER BY name LIMIT 500') };
     },
     setShopActive: async (b, ip, req) => {
       await session(req,'admin');
       await limit('admin-shop-change:' + ip, 30, 600);
       if(!Number.isSafeInteger(Number(b.id)) || Number(b.id)<1 || typeof b.active!=='boolean') throw 400;
       await db.q('UPDATE shop_accounts SET active=$2 WHERE id=$1',[Number(b.id),b.active]);
-      if(!b.active) await db.q('DELETE FROM sessions WHERE shop_id=$1',[Number(b.id)]);
+      if(!b.active) { await db.q('DELETE FROM sessions WHERE shop_id=$1',[Number(b.id)]); await db.q('DELETE FROM trusted_devices WHERE shop_id=$1',[Number(b.id)]); }
       return {};
     },
     setShopPassword: async (b, ip, req) => {
@@ -297,6 +396,17 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       const [updated]=await db.q('UPDATE shop_accounts SET password_hash=$2 WHERE id=$1 RETURNING id',[id,await passwordHash(b.password)]);
       if(!updated) throw 404;
       await db.q('DELETE FROM sessions WHERE shop_id=$1',[id]);
+      await db.q('DELETE FROM trusted_devices WHERE shop_id=$1',[id]);
+      return {};
+    },
+    setShopEmail: async (b, ip, req) => {
+      await session(req,'admin');
+      await limit('admin-shop-email:' + ip, 20, 600);
+      const id=Number(b.id), email=text(b.email,254)?.toLowerCase();
+      if(!Number.isSafeInteger(id)||id<1||!email||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) throw 400;
+      const [updated]=await db.q('UPDATE shop_accounts SET email=$2 WHERE id=$1 RETURNING id',[id,email]);
+      if(!updated) throw 404;
+      await db.q('DELETE FROM trusted_devices WHERE shop_id=$1',[id]);
       return {};
     },
     myOffers: async (b, ip, req) => {
