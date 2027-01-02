@@ -93,8 +93,8 @@ test('email verification protects customer, shop and admin logins; remembered de
     const verified = await post('verifyCustomerRegistration', { email: 'test@example.com', code: registrationCode });
     assert.equal(verified.status, 200);
     const customerCookie = sessionCookie(verified);
-    assert.equal((await post('reserve', { id: 2 }, customerCookie)).status, 200);
-    assert.equal((await post('reserve', { id: 2 }, customerCookie)).status, 409);
+    assert.equal((await post('reserve', { id: 2, timeZone: 'America/New_York' }, customerCookie)).status, 200);
+    assert.equal((await post('reserve', { id: 2, timeZone: 'America/New_York' }, customerCookie)).status, 409);
     const customerReservations = await post('customerReservations', {}, customerCookie);
     assert.equal(customerReservations.status, 200);
     assert.equal((await customerReservations.json()).reservations.length, 1);
@@ -210,7 +210,7 @@ test('customer and shop account deletion removes related data and restores uncol
     assert.equal(verified.status, 200);
     const customerCookie = sessionCookie(verified);
 
-    assert.equal((await post('reserve', { id: 1 }, customerCookie)).status, 200);
+    assert.equal((await post('reserve', { id: 1, timeZone: 'Europe/Berlin' }, customerCookie)).status, 200);
     assert.equal((await post('deleteCustomerAccount', {}, customerCookie)).status, 200);
     assert.equal((await post('customerReservations', {}, customerCookie)).status, 401);
     assert.equal((await db.q('SELECT id FROM customer_accounts WHERE email=$1', ['delete-test@example.com'])).length, 0);
