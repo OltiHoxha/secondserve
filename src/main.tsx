@@ -86,7 +86,7 @@ function Customer({ account, onLogin }: { account: CustomerAccount | null; onLog
   const logout=async()=>{wait(true);try{await api('logout',{});onLogin(null);say('Logged out.')}catch(e){say((e as Error).message)}finally{wait(false)}};
   if(account)return <div><h3>Hello, {account.name}</h3><p className="fine">Your reservations are saved to your Resqo account.</p><button type="button" onClick={logout} disabled={busy}>Log out</button><p role="status">{msg}</p></div>;
   return <>
-    <div className="auth-switch"><button type="button" className={mode==='register'?'selected':''} onClick={()=>switchMode('register')}>Create account</button><button type="button" className={mode==='login'?'selected':''} onClick={()=>switchMode('login')}>Log in</button></div>
+    <div className="auth-switch"><button type="button" className={mode==='register'?'selected':''} onClick={()=>switchMode('register')} disabled={busy}>Create account</button><button type="button" className={mode==='login'?'selected':''} onClick={()=>switchMode('login')} disabled={busy}>Log in</button></div>
     <form onSubmit={run}>
       <h3>{mode==='register'?'Create your customer account':mode==='verify'?'Verify your email':mode==='login'?'Customer login':mode==='forgot'?'Forgot your password?':mode==='reset-code'?'Verify your reset code':'Choose a new password'}</h3>
       <label>Email address<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required maxLength={254} autoComplete="email" placeholder="you@example.com" readOnly={mode==='verify'}/></label>
@@ -125,7 +125,7 @@ function Shop() {
       <label>Portions<input type="number" min="1" max="50" step="1" value={f.count} onChange={e=>set(x=>({...x,count:e.target.value}))} required/></label>
       <label>Minutes until pickup closes (5 to 1440)<input type="number" min="5" max="1440" step="1" value={f.minutes} onChange={e=>set(x=>({...x,minutes:e.target.value}))} required/></label>
       {Number(f.minutes)>0&&<p className="fine">Ends at {new Date(Date.now()+Number(f.minutes)*60000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</p>}
-      <label>Photo of the food<input type="file" accept="image/*" onChange={e=>{const file=e.target.files?.[0];set(x=>({...x,photo:''}));if(file)run(async()=>{const photo=await shrink(file);set(x=>({...x,photo}));return 'Photo ready.';});}}/></label>
+      <label>Photo of the food<input type="file" accept="image/*" disabled={busy} onChange={e=>{const file=e.target.files?.[0];set(x=>({...x,photo:''}));if(file)run(async()=>{const photo=await shrink(file);set(x=>({...x,photo}));return 'Photo ready.';});}}/></label>
       {f.photo&&<img className="preview" src={'data:image/jpeg;base64,'+f.photo} alt="Your food preview"/>}
       <button type="button" disabled={busy} onClick={()=>run(async()=>{const result=await api('describe',f);set(x=>({...x,about:result.about}));return 'Read the draft before publishing.';})}>Write it with AI</button>
       <button disabled={busy}>Publish listing</button>
