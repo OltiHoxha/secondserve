@@ -346,7 +346,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       send(200,await routes[action](body,ip,req,res));
     } catch(e) {
       if(typeof e!=='number') console.error(e.message);
-      const status=typeof e==='number'?e:Number.isInteger(e?.status)?e.status:500;
+      const status=typeof e==='number'?e:e instanceof SyntaxError?400:e?.code==='23505'?409:Number.isInteger(e?.status)?e.status:500;
       send(status,e?.code?{code:e.code,retryAfter:e.retryAfter}:{});
     }
   };
