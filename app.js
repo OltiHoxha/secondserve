@@ -47,7 +47,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
   };
   async function session(req, role) {
     const token = getCookie(req);
-    if (!token) throw 401;
+    if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) throw 401;
     const [row] = await db.q(`SELECT s.role, s.shop_id, s.customer_id, a.name, a.country, a.city, a.address, c.full_name, c.email
       FROM sessions s LEFT JOIN shop_accounts a ON a.id=s.shop_id
       LEFT JOIN customer_accounts c ON c.id=s.customer_id
