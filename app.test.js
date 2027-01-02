@@ -151,9 +151,11 @@ test('email verification protects customer, shop and admin logins; remembered de
     assert.equal((await post('adminOffers', {}, shopCookie)).status, 401);
     assert.equal((await post('adminOffers', {}, adminCookie)).status, 200);
     const offers = (await (await post('adminOffers', {}, adminCookie)).json()).offers;
-    assert.equal(offers.length, 1);
-    assert.equal((await post('deleteOffer', { id: offers[0].id }, shopCookie)).status, 401);
-    assert.equal((await post('deleteOffer', { id: offers[0].id }, adminCookie)).status, 200);
+    assert.equal(offers.length, 2);
+    for (const offer of offers) {
+      assert.equal((await post('deleteOffer', { id: offer.id }, shopCookie)).status, 401);
+      assert.equal((await post('deleteOffer', { id: offer.id }, adminCookie)).status, 200);
+    }
 
     const crossSite = await fetch(base + 'me', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://attacker.example' }, body: '{}' });
     assert.equal(crossSite.status, 403);
