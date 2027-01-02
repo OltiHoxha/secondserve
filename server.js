@@ -16,7 +16,7 @@ export function createServer(api) {
 }
 if (process.argv[1]?.endsWith('server.js')) {
   try { process.loadEnvFile(); } catch {}
-  const { ADMIN_PASSWORD: adminPassword, GEMINI_API_KEY: key, PORT: port = 3000 } = process.env;
-  createServer(createHandler(await openDb(), { adminPassword, key })).listen(port, '127.0.0.1', () =>
+  const { ADMIN_PASSWORD: adminPassword, GEMINI_API_KEY: key, CUSTOMER_PASSWORD_SECRET: customerPasswordSecret, RESEND_API_KEY: resendApiKey, RESEND_FROM_EMAIL: resendFromEmail, PORT: port = 3000 } = process.env;
+  createServer(createHandler(await openDb(), { adminPassword, customerPasswordSecret, resendApiKey, resendFromEmail, key })).listen(port, '127.0.0.1', () =>
     console.log(`Open http://localhost:${port}` + (adminPassword?.length >= 16 ? '' : ' | set ADMIN_PASSWORD (16+ characters) for the admin dashboard')));
 }
