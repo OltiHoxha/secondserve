@@ -39,6 +39,27 @@ function endOfLocalDay(now, timeZone) {
 export function createHandler(db, { adminPassword, adminEmail, customerPasswordSecret, smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom, key, fetchFn = fetch, sendEmailFn = sendSmtpEmail }) {
   const sendMail = (to, subject, code, purpose) => sendEmailFn({ host:smtpHost, port:smtpPort, user:smtpUser, pass:smtpPass, from:smtpFrom, to, subject, text:'Your Resqo ' + purpose + ' code is ' + code + '. It expires in 3 minutes. If you did not request this, ignore this email.', html:'<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#14251b"><h2>' + (purpose === 'email verification' ? 'Verify your Resqo email' : purpose === 'login verification' ? 'Verify your Resqo login' : 'Reset your Resqo password') + '</h2><p>Enter this verification code in Resqo:</p><p style="font-size:32px;font-weight:bold;letter-spacing:8px">' + code + '</p><p>This code expires in 3 minutes.</p><p>If you did not request this, ignore this email.</p></div>' });
   let lastRateLimitCleanup = 0;
+  async function expireClaims(customerId = null) {
+    await db.q(`WITH expired AS MATERIALIZED (
+        SELECT code,offer,customer_id FROM claims
+        WHERE expires_at<=now() AND ($1::int IS NULL OR customer_id=$1)
+        FOR UPDATE
+      ), logged AS (
+        INSERT INTO customer_no_shows (claim_code,customer_id)
+        SELECT code,customer_id FROM expired WHERE customer_id IS NOT NULL
+        ON CONFLICT (claim_code) DO NOTHING RETURNING claim_code
+      ), removed AS (
+        DELETE FROM claims c USING expired e
+        WHERE c.code=e.code AND (SELECT count(*) FROM logged)>=0
+        RETURNING c.offer
+      ), restored AS (
+        UPDATE offers o SET left_count=LEAST(o.total_count-o.collected_count,o.left_count+x.amount)
+        FROM (SELECT offer,count(*)::int AS amount FROM removed GROUP BY offer) x
+        WHERE o.id=x.offer AND o.deleted_at IS NULL AND o.until>now()
+        RETURNING o.id
+      )
+      SELECT count(*)::int AS expired_count FROM removed`, [customerId]);
+  }
   async function limit(who, max, windowSeconds = 600) {
     const bucket = createHmac('sha256', String(customerPasswordSecret || adminPassword || 'resqo-rate-limit-v1')).update(String(who)).digest('hex');
     const window = Math.max(1, Math.min(86400, Number(windowSeconds) || 600));
@@ -61,7 +82,7 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
         await db.q("DELETE FROM customer_password_resets WHERE expires_at < now()");
         await db.q("DELETE FROM login_challenges WHERE expires_at < now()");
         await db.q("DELETE FROM trusted_devices WHERE expires_at < now()");
-        await db.q("DELETE FROM claims WHERE expires_at <= now()");
+        await expireClaims();
         await db.q("DELETE FROM offers WHERE (deleted_at IS NOT NULL OR until < now() - interval '1 day') AND NOT EXISTS (SELECT 1 FROM claims WHERE claims.offer=offers.id)");
       }
     }
@@ -448,7 +469,7 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
         customerReservations: async (b, ip, req) => {
       const account = await session(req, 'customer');
       await limit('customer-reservations:' + account.customer_id, 60, 600);
-      await db.q('DELETE FROM claims WHERE expires_at <= now()');
+      await expireClaims(account.customer_id);
       await db.q('DELETE FROM offers WHERE deleted_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM claims WHERE claims.offer=offers.id)');
       return { reservations: await db.q(`SELECT c.code, c.collected, o.id, o.shop, o.title, o.address, o.city, o.until, c.expires_at, c.time_zone FROM claims c JOIN offers o ON o.id=c.offer WHERE c.customer_id=$1 AND c.expires_at>now() ORDER BY c.created_at DESC LIMIT 200`, [account.customer_id]) };
     },
@@ -470,6 +491,11 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
     reserve: async (b, ip, req) => {
       const account = await session(req, 'customer');
       await limit('reserve-customer:' + account.customer_id, 20, 600);
+      await expireClaims(account.customer_id);
+      const [missed] = await db.q("SELECT count(*)::int AS count,max(missed_at) AS latest FROM customer_no_shows WHERE customer_id=$1 AND missed_at>now()-interval '30 days'",[account.customer_id]);
+      if (missed?.count >= 2 && missed.latest && new Date(missed.latest).getTime() > Date.now()-7*86400000) throw Object.assign(new Error('Për shkak të dy rezervimeve të patërhequra në 30 ditët e fundit, rezervimet e reja janë pezulluar përkohësisht. Mund të provoni përsëri 7 ditë pas mosparaqitjes së fundit.'),{status:423});
+      const [activeReservations] = await db.q("SELECT count(*)::int AS count FROM claims WHERE customer_id=$1 AND collected=false AND expires_at>now()",[account.customer_id]);
+      if (activeReservations?.count >= 3) throw Object.assign(new Error('Mund të keni deri në 3 rezervime aktive njëkohësisht. Anuloni një rezervim ose prisni përfundimin e tij.'),{status:409});
       const offerId=Number(b.id); if(!Number.isSafeInteger(offerId)||offerId<1) throw 400;
       const timeZone=text(b.timeZone,100);
       if(!timeZone) throw 400;
@@ -497,8 +523,8 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
       if (b.photo && (typeof b.photo!=='string' || b.photo.length>540000 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(b.photo))) throw 415;
       const photo=b.photo?Buffer.from(b.photo,'base64'):null;
       if(photo&&(photo.length>400000||photo.subarray(0,3).toString('hex')!=='ffd8ff')) throw 415;
-      await db.q(`INSERT INTO offers (shop,country,city,address,title,about,allergens,price,original_price,left_count,until,photo,item_type,item_condition,condition_notes)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now()+make_interval(mins=>$11),$12,$13,$14,$15)`,[...v,price,originalPrice,n,minutes,photo,itemType,itemCondition,conditionNotes]);
+      await db.q(`INSERT INTO offers (shop,country,city,address,title,about,allergens,price,original_price,left_count,total_count,collected_count,until,photo,item_type,item_condition,condition_notes)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10,0,now()+make_interval(mins=>$11),$12,$13,$14,$15)`,[...v,price,originalPrice,n,minutes,photo,itemType,itemCondition,conditionNotes]);
       return {};
     },
     describe: async (b, ip, req) => {
@@ -518,11 +544,25 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
       await limit('collect-ip:' + ip, 30, 600);
       const code=typeof b.code==='string'?b.code.trim().toUpperCase():'';
       if(!/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(code)) throw 400;
-      const [row]=await db.q(`UPDATE claims SET collected=true WHERE code=$1 AND NOT collected
-        AND expires_at>now() AND offer IN (SELECT id FROM offers WHERE shop=$2) RETURNING code`,[code,account.name]);
+      const [row]=await db.q(`WITH picked AS (
+          UPDATE claims SET collected=true WHERE code=$1 AND NOT collected
+            AND expires_at>now() AND offer IN (SELECT id FROM offers WHERE shop=$2)
+          RETURNING code,offer
+        ), counted AS (
+          UPDATE offers SET collected_count=collected_count+1
+          WHERE id=(SELECT offer FROM picked)
+          RETURNING id,total_count,collected_count,left_count
+        ), removed_claims AS (
+          DELETE FROM claims WHERE offer IN (
+            SELECT id FROM counted WHERE total_count>0 AND collected_count>=total_count AND left_count=0
+          ) RETURNING offer
+        ), removed_offer AS (
+          DELETE FROM offers WHERE id IN (SELECT offer FROM removed_claims) RETURNING id
+        )
+        SELECT code,(SELECT count(*) FROM removed_offer)::int AS listing_removed FROM picked`,[code,account.name]);
       if(!row) throw 404;
       await db.q("UPDATE platform_stats SET value=value+1 WHERE key='rescued_meals'");
-      return {};
+      return { listingRemoved: row.listing_removed > 0 };
     }
   };
   return async function handler(req,res) {
@@ -542,6 +582,10 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
         await limit('api-offers:' + ip, 60, 60);
         return send(200,{offers:await db.q(`SELECT id,shop,country,city,address,title,about,allergens,item_type,item_condition,condition_notes,price::float,original_price::float,left_count,until,photo IS NOT NULL AS has_photo FROM offers WHERE country=$1 AND until>now() AND deleted_at IS NULL ORDER BY until LIMIT 200`,['XK']),saved:Number((await db.q("SELECT value FROM platform_stats WHERE key='rescued_meals'"))[0]?.value||0)});
       }
+      if(req.method==='GET'&&action==='shops'){
+        await limit('api-shops:' + ip, 60, 60);
+        return send(200,{shops:await db.q('SELECT name,city,address FROM shop_accounts WHERE country=$1 AND active=true ORDER BY name,city,address LIMIT 500',['XK'])});
+      }
       if(req.method==='GET'&&action==='photo'){
         await limit('api-photo:' + ip, 90, 60);
         const id=Number(url.searchParams.get('id'));if(!Number.isSafeInteger(id)||id<1)throw 400;
@@ -557,7 +601,8 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
     } catch(e) {
       if(typeof e!=='number') console.error(e.message);
       const status=typeof e==='number'?e:e instanceof SyntaxError?400:e?.code==='23505'?409:Number.isInteger(e?.status)?e.status:500;
-      send(status,status===429?{message:'Too many requests',retryAfter:60}:{});
+      const message=typeof e?.message==='string' && status!==500 ? e.message : status===429?'Too many requests':undefined;
+      send(status,message?{message,retryAfter:status===429?60:undefined}:{});
     }
   };
 }
