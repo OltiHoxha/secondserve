@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual, scrypt as scryptCallback } from 'node:crypto';
 import { promisify } from 'node:util';
+import { isIP } from 'node:net';
 import { countries } from 'countries-list';
 import { sendSmtpEmail } from './smtp.js';
 const scrypt = promisify(scryptCallback);
@@ -10,16 +11,24 @@ const sessionDays = 7;
 
 export function createHandler(db, { adminPassword, customerPasswordSecret, smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom, key, fetchFn = fetch, sendEmailFn = sendSmtpEmail }) {
   const sendMail = (to, subject, code, purpose) => sendEmailFn({ host:smtpHost, port:smtpPort, user:smtpUser, pass:smtpPass, from:smtpFrom, to, subject, text:'Your Resqo ' + purpose + ' code is ' + code + '. It expires in 3 minutes. If you did not request this, ignore this email.', html:'<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#14251b"><h2>' + (purpose === 'email verification' ? 'Verify your Resqo email' : 'Reset your Resqo password') + '</h2><p>Enter this verification code in Resqo:</p><p style="font-size:32px;font-weight:bold;letter-spacing:8px">' + code + '</p><p>This code expires in 3 minutes.</p><p>If you did not request this, ignore this email.</p></div>' });
-  const count = async (who, seconds = 600) => (await db.q(`SELECT count(*)::int AS n FROM hits WHERE who=$1 AND at > now() - ($2 * interval '1 second')`, [who, seconds]))[0].n;
-  const hit = who => db.q('INSERT INTO hits (who) VALUES ($1)', [who]);
-  async function limit(who, max) {
+  let lastRateLimitCleanup = 0;
+  async function limit(who, max, windowSeconds = 600) {
+    const window = Math.max(1, Math.min(86400, Number(windowSeconds) || 600));
     const [row] = await db.q(`INSERT INTO rate_limits (who, window_start, hits) VALUES ($1, now(), 1)
       ON CONFLICT (who) DO UPDATE SET
-      hits = CASE WHEN rate_limits.window_start <= now() - interval '10 minutes' THEN 1 ELSE rate_limits.hits + 1 END,
-      window_start = CASE WHEN rate_limits.window_start <= now() - interval '10 minutes' THEN now() ELSE rate_limits.window_start END
-      RETURNING hits`, [who]);
+      hits = CASE WHEN rate_limits.window_start <= now() - ($3 * interval '1 second') THEN 1 ELSE rate_limits.hits + 1 END,
+      window_start = CASE WHEN rate_limits.window_start <= now() - ($3 * interval '1 second') THEN now() ELSE rate_limits.window_start END
+      RETURNING hits`, [who, max, window]);
     if (row.hits > max) throw 429;
+    if (Date.now() - lastRateLimitCleanup > 3600000) {
+      lastRateLimitCleanup = Date.now();
+      await db.q("DELETE FROM rate_limits WHERE window_start < now() - interval '1 day'");
+    }
   }
+  const clientIp = req => {
+    const candidate = process.env.VERCEL ? String(req.headers['x-real-ip'] || '') : String(req.socket?.remoteAddress || '');
+    return isIP(candidate) ? candidate : 'unknown';
+  };
   const getCookie = req => Object.fromEntries((req.headers.cookie || '').split(';').map(x => x.trim().split('=').map(decodeURIComponent)))[cookieName];
   async function session(req, role) {
     const token = getCookie(req);
@@ -50,11 +59,11 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
   };
   const routes = {
     login: async (b, ip, req, res) => {
-      await limit('login' + ip, 10);
+      await limit('login:' + ip, 20, 600);
       if (b.role === 'admin') {
         if (!adminPassword || adminPassword.length < 16) throw 503;
         const supplied = String(b.password ?? '');
-        if (!timingSafeEqual(hash(supplied), hash(adminPassword))) { await hit('badadmin' + ip); throw 401; }
+        if (supplied.length > 200 || supplied.length < 16 || !timingSafeEqual(hash(supplied), hash(adminPassword))) { await limit('bad-admin:' + ip, 5, 600); throw 401; }
         await issueSession(res, 'admin');
         return { role: 'admin' };
       }
@@ -62,22 +71,23 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
         const email = text(b.email, 254)?.toLowerCase();
         if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof b.password !== 'string') throw 400;
         const [account] = await db.q('SELECT id, email, full_name, password_hash FROM customer_accounts WHERE lower(email)=lower($1)', [email]);
-        if (!account || !(await verifyPassword(b.password, account.password_hash))) { await hit('badcustomerlogin' + ip); throw 401; }
+        if (!account || !(await verifyPassword(b.password, account.password_hash))) { await limit('bad-customer-login:' + ip, 5, 600); throw 401; }
         await issueSession(res, 'customer', null, account.id);
         return { role: 'customer', customer: { email: account.email, name: account.full_name || account.email.split('@')[0] } };
       }
       const username = text(b.name, 60);
-      if (!username || typeof b.password !== 'string') throw 400;
+      if (!username || typeof b.password !== 'string' || b.password.length < 12 || b.password.length > 200) throw 400;
       const [account] = await db.q('SELECT id, password_hash FROM shop_accounts WHERE lower(name)=lower($1) AND active=true', [username]);
-      if (!account || !(await verifyPassword(b.password, account.password_hash))) { await hit('badshoplogin' + ip); throw 401; }
+      if (!account || !(await verifyPassword(b.password, account.password_hash))) { await limit('bad-shop-login:' + ip, 5, 600); throw 401; }
       await issueSession(res, 'shop', account.id);
       return { role: 'shop' };
     },
     registerCustomer: async (b, ip) => {
-      await limit('customer-register' + ip, 5);
+      await limit('customer-register:' + ip, 5, 600);
       if (!customerPasswordSecret || customerPasswordSecret.length < 32 || !smtpUser || !smtpPass || !smtpFrom) throw 503;
       const name = text(b.name, 80), email = text(b.email, 254)?.toLowerCase();
       if (!name || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof b.password !== 'string' || b.password.length < 8 || b.password.length > 200 || b.password !== b.confirmPassword) throw 400;
+      await limit('customer-register-email:' + email, 3, 3600);
       const fingerprint = customerPasswordFingerprint(b.password);
       const [existing] = await db.q('SELECT id FROM customer_accounts WHERE lower(email)=lower($1)', [email]);
       if (existing) throw 409;
@@ -92,7 +102,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       return { verificationRequired:true, email };
     },
     verifyCustomerRegistration: async (b, ip, req, res) => {
-      await limit('customer-verify:' + ip, 10);
+      await limit('customer-verify:' + ip, 10, 600);
       if (!customerPasswordSecret || customerPasswordSecret.length < 32) throw 503;
       const email=text(b.email,254)?.toLowerCase(), code=typeof b.code==='string'?b.code.trim():'';
       if (!email || !/^\d{6}$/.test(code)) throw 400;
@@ -107,10 +117,11 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       return {role:'customer',customer:{email,name:pending.full_name}};
     },
     requestPasswordReset: async (b, ip) => {
-      await limit('password-reset-request:' + ip, 10);
+      await limit('password-reset-request:' + ip, 10, 600);
       if (!customerPasswordSecret || customerPasswordSecret.length < 32 || !smtpUser || !smtpPass || !smtpFrom) throw 503;
       const email = text(b.email, 254)?.toLowerCase();
       if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw 400;
+      await limit('password-reset-email:' + email, 3, 3600);
       const [account] = await db.q('SELECT id FROM customer_accounts WHERE lower(email)=lower($1)', [email]);
       if (!account) return { message: 'If an account exists for that email, a verification code will be sent.' };
       const code = String(randomInt(100000, 1000000));
@@ -130,7 +141,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       return { message: 'If an account exists for that email, a verification code will be sent.' };
     },
     verifyPasswordResetCode: async (b, ip) => {
-      await limit('password-reset-code:' + ip, 10);
+      await limit('password-reset-code:' + ip, 10, 600);
       if (!customerPasswordSecret || customerPasswordSecret.length < 32) throw 503;
       const email=text(b.email,254)?.toLowerCase(), code=typeof b.code==='string'?b.code.trim():'';
       if(!email||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||!/^\\d{6}$/.test(code)) throw 400;
@@ -145,7 +156,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       return {verified:true};
     },
     resetCustomerPassword: async (b, ip) => {
-      await limit('password-reset-complete:' + ip, 10);
+      await limit('password-reset-complete:' + ip, 5, 600);
       if (!customerPasswordSecret || customerPasswordSecret.length < 32) throw 503;
       const email = text(b.email, 254)?.toLowerCase();
       const code = typeof b.code === 'string' ? b.code.trim() : '';
