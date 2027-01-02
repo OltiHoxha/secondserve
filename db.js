@@ -83,6 +83,7 @@ export async function openDb(url = process.env.DATABASE_URL, dir = 'data') {
     `ALTER TABLE sessions ADD COLUMN IF NOT EXISTS customer_id int REFERENCES customer_accounts(id) ON DELETE CASCADE`,
     `ALTER TABLE claims ADD COLUMN IF NOT EXISTS customer_id int REFERENCES customer_accounts(id) ON DELETE CASCADE`,
     `ALTER TABLE claims ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now()`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS customer_accounts_full_name_lower_idx ON customer_accounts (lower(full_name))`,
 
     `CREATE TABLE IF NOT EXISTS hits (
       who text NOT NULL,
