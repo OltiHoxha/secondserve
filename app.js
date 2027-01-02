@@ -60,7 +60,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       }
       if (b.role === 'customer') {
         const email = text(b.email, 254)?.toLowerCase();
-        if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || typeof b.password !== 'string') throw 400;
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof b.password !== 'string') throw 400;
         const [account] = await db.q('SELECT id, email, full_name, password_hash FROM customer_accounts WHERE lower(email)=lower($1)', [email]);
         if (!account || !(await verifyPassword(b.password, account.password_hash))) { await hit('badcustomerlogin' + ip); throw 401; }
         await issueSession(res, 'customer', null, account.id);
@@ -77,7 +77,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       await limit('customer-register' + ip, 5);
       if (!customerPasswordSecret || customerPasswordSecret.length < 32 || !smtpUser || !smtpPass || !smtpFrom) throw 503;
       const name = text(b.name, 80), email = text(b.email, 254)?.toLowerCase();
-      if (!name || !email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || typeof b.password !== 'string' || b.password.length < 8 || b.password.length > 200 || b.password !== b.confirmPassword) throw 400;
+      if (!name || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof b.password !== 'string' || b.password.length < 8 || b.password.length > 200 || b.password !== b.confirmPassword) throw 400;
       const fingerprint = customerPasswordFingerprint(b.password);
       const [existing] = await db.q('SELECT id FROM customer_accounts WHERE lower(email)=lower($1)', [email]);
       if (existing) throw 409;
@@ -110,7 +110,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       await limit('password-reset-request:' + ip, 10);
       if (!customerPasswordSecret || customerPasswordSecret.length < 32 || !smtpUser || !smtpPass || !smtpFrom) throw 503;
       const email = text(b.email, 254)?.toLowerCase();
-      if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) throw 400;
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw 400;
       const [account] = await db.q('SELECT id FROM customer_accounts WHERE lower(email)=lower($1)', [email]);
       if (!account) return { message: 'If an account exists for that email, a verification code will be sent.' };
       const code = String(randomInt(100000, 1000000));
@@ -135,7 +135,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       const email = text(b.email, 254)?.toLowerCase();
       const code = typeof b.code === 'string' ? b.code.trim() : '';
       const password = b.password;
-      if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || !/^\\d{6}$/.test(code) || typeof password !== 'string' || password.length < 8 || password.length > 200 || password !== b.confirmPassword) throw 400;
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^\\d{6}$/.test(code) || typeof password !== 'string' || password.length < 8 || password.length > 200 || password !== b.confirmPassword) throw 400;
       const [reset] = await db.q('SELECT code_hash FROM customer_password_resets WHERE email=$1 AND expires_at>now() AND attempts<5', [email]);
       if (!reset) throw 401;
       const suppliedHash = createHmac('sha256', customerPasswordSecret).update('password-reset:' + code).digest('hex');
