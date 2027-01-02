@@ -6,7 +6,7 @@ import { Legal } from './Legal';
 import './style.css';
 
 type Listing = { id: number; shop: string; country: string; city: string; address: string; has_photo: boolean; title: string; about: string; allergens: string; price: number; left_count: number; until: string };
-type SavedReservation = { id: number; code: string; shop: string; title: string; address: string; city: string; until: string; expires_at: string; collected: boolean };
+type SavedReservation = { id: number; code: string; shop: string; title: string; address: string; city: string; until: string; expires_at: string; time_zone: string; collected: boolean };
 type CustomerAccount = { email: string; name: string };
 
 const ERRORS: Record<number, string> = { 401: 'Incorrect login details or your session has expired.', 402: 'Your subscription has ended.', 404: 'Code not found or already used.', 413: 'That photo is too big.', 415: 'That photo could not be used.', 409: 'That email is already registered or the listing is gone.', 422: 'Choose a password different from your current password and one not used by another customer.', 429: 'Too many requests. Please wait before trying again.', 502: 'The verification email could not be sent. Check the SMTP settings in Vercel.', 503: 'This is not set up yet. Check the server settings.', 428: 'This account needs a verified email address before it can sign in. Ask the Resqo administrator to add one.' };
@@ -42,7 +42,8 @@ function Card({ l, customer, onReserved }: { l: Listing; customer: boolean; onRe
     wait(true);
     try {
       if (!customer) { set('Create an account or log in before reserving.'); document.getElementById('account')?.scrollIntoView({ behavior: 'smooth' }); return; }
-      const { code } = await api('reserve', { id: l.id });
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+      const { code } = await api('reserve', { id: l.id, timeZone });
       await onReserved();
       set('Reservation saved to your account.');
     } catch (e) { set((e as Error).message); }
@@ -331,7 +332,7 @@ function App() {
     <section id="account" className="reveal access-section customer-access"><h2>Your account</h2><p className="access-intro">Reserve food and keep track of your pickups.</p><div className="access-panel"><span className="access-kicker">CUSTOMER</span><Customer account={customer} onLogin={async account=>{setCustomer(account);if(account)await refreshReservations();else setReservations([]);}} /></div></section>
     <section id="food" className="reveal">
       {customer && <div className="reservations" aria-live="polite"><h2>Your reservations</h2>{reservations.length===0&&<p className="fine">You have no reservations yet.</p>}
-        {reservations.map(r => <article key={r.code}><h3>{r.title}</h3><p>{r.shop} · {r.address}, {r.city}</p><p><b>Pickup code: <span>{r.code}</span></b></p><p className="fine">{r.collected?'Collected':`Valid on ${new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Pristina',dateStyle:'medium'}).format(new Date(new Date(r.expires_at).getTime()-1))} only — collect by 11:59 p.m. Kosovo local time.`}</p>{!r.collected && new Date(r.expires_at)>new Date() && <button type="button" className="cancel-reservation" disabled={!!cancelingReservation} onClick={()=>cancelReservation(r.code)}>{cancelingReservation===r.code?'Cancelling…':'Cancel reservation'}</button>}</article>)}
+        {reservations.map(r => <article key={r.code}><h3>{r.title}</h3><p>{r.shop} · {r.address}, {r.city}</p><p><b>Pickup code: <span>{r.code}</span></b></p><p className="fine">{r.collected?'Collected':`Valid on ${new Intl.DateTimeFormat('en-GB',{timeZone:r.time_zone,dateStyle:'medium'}).format(new Date(new Date(r.expires_at).getTime()-1))} only — collect by 11:59 p.m. in the device's local time zone (${r.time_zone}).`}</p>{!r.collected && new Date(r.expires_at)>new Date() && <button type="button" className="cancel-reservation" disabled={!!cancelingReservation} onClick={()=>cancelReservation(r.code)}>{cancelingReservation===r.code?'Cancelling…':'Cancel reservation'}</button>}</article>)}
       </div>}
       <h2>Available now</h2><p>Meals rescued so far: {data.saved}</p>
       <button type="button" onClick={() => setListingsVisible(v => !v)} aria-expanded={listingsVisible} aria-controls="available-listings">{listingsVisible ? 'Hide all listings' : `Show all listings (${shown.length})`}</button>
