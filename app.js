@@ -23,6 +23,9 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
     if (Date.now() - lastRateLimitCleanup > 3600000) {
       lastRateLimitCleanup = Date.now();
       await db.q("DELETE FROM rate_limits WHERE window_start < now() - interval '1 day'");
+      await db.q('DELETE FROM sessions WHERE expires_at < now()');
+      await db.q("DELETE FROM pending_customer_registrations WHERE expires_at < now()");
+      await db.q("DELETE FROM customer_password_resets WHERE expires_at < now()");
     }
   }
   const clientIp = req => {
@@ -73,7 +76,8 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       }
       if (b.role === 'customer') {
         const email = text(b.email, 254)?.toLowerCase();
-        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof b.password !== 'string') throw 400;
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof b.password !== 'string' || b.password.length < 8 || b.password.length > 200) throw 400;
+        await limit('customer-login-email:' + email, 10, 600);
         const [account] = await db.q('SELECT id, email, full_name, password_hash FROM customer_accounts WHERE lower(email)=lower($1)', [email]);
         if (!account || !(await verifyPassword(b.password, account.password_hash))) { await limit('bad-customer-login:' + ip, 5, 600); throw 401; }
         await issueSession(res, 'customer', null, account.id);
