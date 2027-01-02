@@ -84,7 +84,6 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, resen
       const [created] = await db.q('INSERT INTO customer_accounts (email,full_name,password_hash,password_fingerprint) VALUES ($1,NULL,$2,$3) RETURNING id', [email, await passwordHash(b.password), fingerprint]);
       await issueSession(res, 'customer', null, created.id);
       return { role: 'customer', customer: { email } };
-      return { role: 'customer', customer: { fullName } };
     },
     requestPasswordReset: async (b, ip) => {
       await limit('password-reset-request:' + ip, 10);
@@ -151,7 +150,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, resen
       clearSession(res); return {};
     },
     me: async (b, ip, req) => {
-      try { const s = await session(req); return { role: s.role, shop: s.role === 'shop' ? { name: s.name, country: s.country, city: s.city, address: s.address } : null, customer: s.role === 'customer' ? { email: s.email } : null }; }
+      try { const s = await session(req); return { role: s.role, shop: s.role === 'shop' ? { name: s.name, country: s.country, city: s.city, address: s.address } : null, customer: s.role === 'customer' && s.email ? { email: s.email } : null }; }
       catch { return { role: null }; }
     },
     createShop: async (b, ip, req) => {
