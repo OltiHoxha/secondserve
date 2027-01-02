@@ -53,7 +53,7 @@ function Shop() {
   const { countries, cities } = usePlaces(f.country);
   const field = (name: keyof typeof empty, label: string, type = 'text') =>
     <label>{label}<input type={type} step={name === 'price' ? '0.01' : undefined} value={f[name]} onChange={e => set({ ...f, [name]: e.target.value })} /></label>;
-  const run = async (fn: () => Promise<string>) => { wait(true); try { say(await fn()); } catch (e) { const error = e as Error & { code?: string; retryAfter?: number }; if (error.code === 'SHOP_LOCKED') setLockSeconds(error.retryAfter ?? 30); say(error.message); } finally { wait(false); } };
+  const run = async (fn: () => Promise<string>) => { wait(true); try { say(await fn()); } catch (e) { const error = e as Error & { code?: string; retryAfter?: number }; if (error.code === 'SHOP_LOCKED') { setLockSeconds(error.retryAfter ?? 30); say('Too many incorrect passwords.'); } else say(error.message); } finally { wait(false); } };
   const publish = (e: FormEvent) => { e.preventDefault(); run(async () => { if (!f.country || !f.city) throw new Error('Choose a country and a city.'); await api('publish', f); set({ ...empty, password: f.password, shop: f.shop, country: f.country, city: f.city, address: f.address }); (e.target as HTMLFormElement).reset(); window.dispatchEvent(new Event('offers')); return 'Your food is live.'; }); };
   return <form onSubmit={publish}>
     {field('password', 'Shop password', 'password')}{field('shop', 'Shop name')}<Dropdown label="Country" options={countries} value={f.country} onChange={country => set(x => ({ ...x, country, city: '' }))} />
