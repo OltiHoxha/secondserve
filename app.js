@@ -223,7 +223,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
     adminShops: async (b, ip, req) => {
       await session(req,'admin');
       await limit('admin-list-shops:' + ip, 60, 600);
-      return { shops: await db.q('SELECT id,name,country,city,address,active,created_at FROM shop_accounts ORDER BY name') };
+      return { shops: await db.q('SELECT id,name,country,city,address,active,created_at FROM shop_accounts ORDER BY name LIMIT 500') };
     },
     setShopActive: async (b, ip, req) => {
       await session(req,'admin');
@@ -268,7 +268,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
     },
         customerReservations: async (b, ip, req) => {
       const account = await session(req, 'customer');
-      return { reservations: await db.q(`SELECT c.code, c.collected, o.id, o.shop, o.title, o.address, o.city, o.until FROM claims c JOIN offers o ON o.id=c.offer WHERE c.customer_id=$1 ORDER BY c.created_at DESC`, [account.customer_id]) };
+      return { reservations: await db.q(`SELECT c.code, c.collected, o.id, o.shop, o.title, o.address, o.city, o.until FROM claims c JOIN offers o ON o.id=c.offer WHERE c.customer_id=$1 ORDER BY c.created_at DESC LIMIT 200`, [account.customer_id]) };
     },
     reserve: async (b, ip, req) => {
       const account = await session(req, 'customer');
@@ -276,7 +276,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       const offerId=Number(b.id); if(!Number.isSafeInteger(offerId)||offerId<1) throw 400;
       const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
       const code=Array.from({length:8},()=>chars[randomInt(chars.length)]).join('');
-      const [row]=await db.q(`WITH taken AS (UPDATE offers SET left_count=left_count-1 WHERE id=$1 AND left_count>0 AND until>now() RETURNING id)
+      const [row]=await db.q(`WITH taken AS (UPDATE offers SET left_count=left_count-1 WHERE id=$1 AND left_count>0 AND until>now() AND NOT EXISTS (SELECT 1 FROM claims WHERE claims.offer=offers.id AND claims.customer_id=$3) RETURNING id)
         INSERT INTO claims (code,offer,customer_id) SELECT $2,id,$3 FROM taken RETURNING code`,[offerId,code,account.customer_id]);
       if(!row) throw 409; return row;
     },
