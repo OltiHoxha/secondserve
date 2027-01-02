@@ -19,12 +19,13 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
   const sendMail = (to, subject, code, purpose) => sendEmailFn({ host:smtpHost, port:smtpPort, user:smtpUser, pass:smtpPass, from:smtpFrom, to, subject, text:'Your Resqo ' + purpose + ' code is ' + code + '. It expires in 3 minutes. If you did not request this, ignore this email.', html:'<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#14251b"><h2>' + (purpose === 'email verification' ? 'Verify your Resqo email' : 'Reset your Resqo password') + '</h2><p>Enter this verification code in Resqo:</p><p style="font-size:32px;font-weight:bold;letter-spacing:8px">' + code + '</p><p>This code expires in 3 minutes.</p><p>If you did not request this, ignore this email.</p></div>' });
   let lastRateLimitCleanup = 0;
   async function limit(who, max, windowSeconds = 600) {
+    const bucket = createHmac('sha256', String(customerPasswordSecret || adminPassword || 'resqo-rate-limit-v1')).update(String(who)).digest('hex');
     const window = Math.max(1, Math.min(86400, Number(windowSeconds) || 600));
     const [row] = await db.q(`INSERT INTO rate_limits (who, window_start, hits) VALUES ($1, now(), 1)
       ON CONFLICT (who) DO UPDATE SET
       hits = CASE WHEN rate_limits.window_start <= now() - ($2 * interval '1 second') THEN 1 ELSE rate_limits.hits + 1 END,
       window_start = CASE WHEN rate_limits.window_start <= now() - ($2 * interval '1 second') THEN now() ELSE rate_limits.window_start END
-      RETURNING hits`, [who, window]);
+      RETURNING hits`, [bucket, window]);
     if (row.hits > max) throw 429;
     if (Date.now() - lastRateLimitCleanup > 3600000) {
       lastRateLimitCleanup = Date.now();
@@ -49,7 +50,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
     const [row] = await db.q(`SELECT s.role, s.shop_id, s.customer_id, a.name, a.country, a.city, a.address, c.full_name, c.email
       FROM sessions s LEFT JOIN shop_accounts a ON a.id=s.shop_id
       LEFT JOIN customer_accounts c ON c.id=s.customer_id
-      WHERE s.token_hash=$1 AND s.expires_at > now() AND ((s.role='admin' AND s.admin_password_hash=$2) OR (s.role='shop' AND a.active=true) OR (s.role='customer' AND c.id IS NOT NULL))`, [hash(token).toString('hex'), hash(adminPassword || '').toString('hex')]);
+      WHERE s.token_hash=$1 AND s.expires_at > now() AND ((s.role='admin' AND s.admin_password_hash=$2) OR (s.role='shop' AND a.active=true) OR (s.role='customer' AND c.id IS NOT NULL))`, [hash(token).toString('hex'), createHmac('sha256', String(customerPasswordSecret || 'resqo-admin-session-v1')).update(String(adminPassword || '')).digest('hex')]);
     if (!row || (role && row.role !== role)) throw 401;
     return row;
   }
@@ -58,7 +59,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
     else if (role === 'shop') await db.q(`DELETE FROM sessions WHERE shop_id=$1 AND token_hash IN (SELECT token_hash FROM sessions WHERE shop_id=$1 ORDER BY created_at DESC OFFSET 4)`, [shopId]);
     else await db.q(`DELETE FROM sessions WHERE role='admin' AND token_hash IN (SELECT token_hash FROM sessions WHERE role='admin' ORDER BY created_at DESC OFFSET 4)`);
     const token = randomBytes(32).toString('base64url');
-    await db.q('INSERT INTO sessions (token_hash, role, shop_id, customer_id, admin_password_hash, expires_at) VALUES ($1,$2,$3,$4,$5,now()+interval \'7 days\')', [hash(token).toString('hex'), role, shopId, customerId, role === 'admin' ? hash(adminPassword).toString('hex') : null]);
+    await db.q('INSERT INTO sessions (token_hash, role, shop_id, customer_id, admin_password_hash, expires_at) VALUES ($1,$2,$3,$4,$5,now()+interval \'7 days\')', [hash(token).toString('hex'), role, shopId, customerId, role === 'admin' ? createHmac('sha256', String(customerPasswordSecret || 'resqo-admin-session-v1')).update(String(adminPassword)).digest('hex') : null]);
     res.setHeader('Set-Cookie', `${cookieName}=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${sessionDays * 86400}`);
   }
   const clearSession = res => res.setHeader('Set-Cookie', `${cookieName}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`);
@@ -244,7 +245,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       const id = Number(b.id);
       if (!Number.isSafeInteger(id) || id < 1) throw 400;
       const [deleted] = await db.q(`WITH target AS MATERIALIZED (SELECT id FROM offers WHERE id=$1 AND shop=$2 FOR UPDATE),
-        removed_claims AS (DELETE FROM claims WHERE offer IN (SELECT id FROM target)),
+        removed_claims AS (DELETE FROM claims WHERE offer IN (SELECT id FROM target) RETURNING offer),
         removed_offer AS (DELETE FROM offers WHERE id IN (SELECT id FROM target) AND (SELECT count(*) FROM removed_claims)>=0 RETURNING id)
         SELECT id FROM removed_offer`, [id, account.name]);
       if (!deleted) throw 404;
