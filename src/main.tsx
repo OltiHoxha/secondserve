@@ -76,7 +76,7 @@ function App() {
     document.querySelectorAll('.reveal').forEach(el => io.observe(el)); return () => io.disconnect();
   }, []);
   return <>
-    <nav><b>SecondServe</b><a href="#food">Find food</a><a href="#shop">For shops</a></nav>
+    <nav><b>Resqo</b><a href="#food">Find food</a><a href="#shop">For shops</a></nav>
     <header><canvas ref={canvas} aria-hidden="true" /><h1>Good food.<br />Second chance.</h1><p>Reserve today’s unsold food from shops near you, before it gets thrown away.</p><a className="cta" href="#food">See what’s left</a></header>
     <section className="steps reveal">{[['Shops list', 'A bakery posts what did not sell.'], ['You reserve', 'Take a portion and get a pickup code.'], ['Nothing wasted', 'Show the code, pay at the counter.']].map(([t, d], i) => <div key={t}><i>{i + 1}</i><h3>{t}</h3><p>{d}</p></div>)}</section>
     <section id="food" className="reveal"><h2>Available now</h2><p>Meals rescued so far: {data.saved}</p>
