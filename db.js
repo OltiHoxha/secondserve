@@ -114,9 +114,11 @@ export async function openDb(url = process.env.DATABASE_URL, dir = 'data') {
       customer_id int REFERENCES customer_accounts(id) ON DELETE CASCADE,
       collected boolean NOT NULL DEFAULT false,
       created_at timestamptz NOT NULL DEFAULT now(),
-      expires_at timestamptz NOT NULL DEFAULT ((date_trunc('day', now() AT TIME ZONE 'Europe/Belgrade') + interval '1 day') AT TIME ZONE 'Europe/Belgrade')
+      expires_at timestamptz NOT NULL DEFAULT ((date_trunc('day', now() AT TIME ZONE 'Europe/Belgrade') + interval '1 day') AT TIME ZONE 'Europe/Belgrade'),
+      time_zone text NOT NULL DEFAULT 'Europe/Belgrade'
     )`,
     `ALTER TABLE claims ADD COLUMN IF NOT EXISTS expires_at timestamptz`,
+    `ALTER TABLE claims ADD COLUMN IF NOT EXISTS time_zone text NOT NULL DEFAULT 'Europe/Belgrade'`,
     `UPDATE claims SET expires_at = ((date_trunc('day', created_at AT TIME ZONE 'Europe/Belgrade') + interval '1 day') AT TIME ZONE 'Europe/Belgrade') WHERE expires_at IS NULL`,
     `ALTER TABLE claims ALTER COLUMN expires_at SET DEFAULT ((date_trunc('day', now() AT TIME ZONE 'Europe/Belgrade') + interval '1 day') AT TIME ZONE 'Europe/Belgrade')`,
     `ALTER TABLE claims ALTER COLUMN expires_at SET NOT NULL`,
