@@ -42,6 +42,8 @@ export async function openDb(url = process.env.DATABASE_URL, dir = 'data') {
       allergens text NOT NULL,
       price numeric(8,2) NOT NULL CHECK (price >= 0),
       left_count int NOT NULL CHECK (left_count >= 0),
+      total_count int NOT NULL DEFAULT 0 CHECK (total_count >= 0),
+      collected_count int NOT NULL DEFAULT 0 CHECK (collected_count >= 0),
       until timestamptz NOT NULL,
       photo bytea,
       deleted_at timestamptz
@@ -51,6 +53,9 @@ export async function openDb(url = process.env.DATABASE_URL, dir = 'data') {
     `ALTER TABLE offers ADD COLUMN IF NOT EXISTS item_type text NOT NULL DEFAULT 'food' CHECK (item_type IN ('food','clothing','retail'))`,
     `ALTER TABLE offers ADD COLUMN IF NOT EXISTS item_condition text NOT NULL DEFAULT 'good' CHECK (item_condition IN ('new','good','used','defective'))`,
     `ALTER TABLE offers ADD COLUMN IF NOT EXISTS condition_notes text NOT NULL DEFAULT ''`,
+    `ALTER TABLE offers ADD COLUMN IF NOT EXISTS total_count int NOT NULL DEFAULT 0 CHECK (total_count >= 0)`,
+    `ALTER TABLE offers ADD COLUMN IF NOT EXISTS collected_count int NOT NULL DEFAULT 0 CHECK (collected_count >= 0)`,
+    `UPDATE offers SET total_count=left_count+(SELECT count(*)::int FROM claims WHERE claims.offer=offers.id) WHERE total_count=0`,
 
     `CREATE TABLE IF NOT EXISTS shop_accounts (
       id serial PRIMARY KEY,
@@ -123,6 +128,12 @@ export async function openDb(url = process.env.DATABASE_URL, dir = 'data') {
     )`,
     `ALTER TABLE claims ADD COLUMN IF NOT EXISTS expires_at timestamptz`,
     `ALTER TABLE claims ADD COLUMN IF NOT EXISTS time_zone text NOT NULL DEFAULT 'Europe/Belgrade'`,
+    `CREATE TABLE IF NOT EXISTS customer_no_shows (
+      claim_code text PRIMARY KEY,
+      customer_id int NOT NULL REFERENCES customer_accounts(id) ON DELETE CASCADE,
+      missed_at timestamptz NOT NULL DEFAULT now()
+    )`,
+    `CREATE INDEX IF NOT EXISTS customer_no_shows_recent_idx ON customer_no_shows (customer_id, missed_at DESC)`,
     `UPDATE claims SET expires_at = ((date_trunc('day', created_at AT TIME ZONE 'Europe/Belgrade') + interval '1 day') AT TIME ZONE 'Europe/Belgrade') WHERE expires_at IS NULL`,
     `ALTER TABLE claims ALTER COLUMN expires_at SET DEFAULT ((date_trunc('day', now() AT TIME ZONE 'Europe/Belgrade') + interval '1 day') AT TIME ZONE 'Europe/Belgrade')`,
     `ALTER TABLE claims ALTER COLUMN expires_at SET NOT NULL`,
