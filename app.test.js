@@ -6,7 +6,9 @@ import { createServer } from './server.js';
 const pw = 'a-long-shop-password';
 const item = { password: pw, shop: 'Furra', country: 'XK', city: 'Pristina', address: 'Rr. B 1', title: 'Bread', about: 'Fresh.', allergens: 'gluten', price: '2', count: '1', minutes: '20', photo: Buffer.from('ffd8ffe000104a46', 'hex').toString('base64') };
 test('publish with photo and minutes, reserve once, collect once', async () => {
-  const db = await openDb('', null), app = createServer(createHandler(db, { password: pw })).listen(0);
+  const db = await openDb('', null), app = createServer(createHandler(db, {
+  password: `Furra|2099-12-31|${pw}`
+})).listen(0);
   await new Promise(r => app.once('listening', r));
   const base = `http://127.0.0.1:${app.address().port}/api/`;
   const post = (a, b) => fetch(base + a, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
