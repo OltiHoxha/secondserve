@@ -35,10 +35,11 @@ async function shop(b, ip) {
   if (!(password?.length >= 12)) throw 503;
 
   const badPasswordKey = 'bad' + ip;
-  if (await count(badPasswordKey, 30) >= 5) {
+  const shopLockError = async () => {
     const [row] = await db.q(`SELECT GREATEST(1, CEIL(EXTRACT(EPOCH FROM (min(at) + interval '30 seconds' - now())))::int) AS remaining FROM hits WHERE who=$1 AND at > now() - interval '30 seconds'`, [badPasswordKey]);
-    throw Object.assign(new Error('Shop password locked'), { status: 429, code: 'SHOP_LOCKED', retryAfter: row.remaining });
-  }
+    return Object.assign(new Error('Shop password locked'), { status: 429, code: 'SHOP_LOCKED', retryAfter: row.remaining });
+  };
+  if (await count(badPasswordKey, 30) >= 5) throw await shopLockError();
 
   // Only accept individually configured shop accounts.
   const list = password.split(';');
@@ -70,7 +71,8 @@ async function shop(b, ip) {
     }
   }
 
-  await hit('bad' + ip);
+  await hit(badPasswordKey);
+  if (await count(badPasswordKey, 30) >= 5) throw await shopLockError();
   throw 401;
 }
 
