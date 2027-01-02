@@ -50,7 +50,7 @@ function Card({ l, customer, onReserved }: { l: Listing; customer: boolean; onRe
     finally { wait(false); }
   }
   return <article onPointerMove={tilt} onPointerLeave={e => (e.currentTarget.style.transform = '')}>
-    {l.has_photo && <img src={`/api/photo?id=${l.id}`} alt={l.title} width="400" height="300" loading="lazy" />}<small>{l.shop}<br />{l.address}, {l.city}, {new Intl.DisplayNames(['en'], { type: 'region' }).of(l.country)}</small><h3>{l.title}</h3><p>{l.about}</p><p className="fine">Allergens: {l.allergens}</p>
+    {l.has_photo && <img src={`/api/photo?id=${l.id}`} alt={l.title} width="400" height="300" loading="lazy" />}<small>{l.shop}<br />{l.address}, {l.city}, {new Intl.DisplayNames(['en'], { type: 'region' }).of(l.country)}</small><span className="pickup-tag">PICKUP ONLY</span><h3>{l.title}</h3><p>{l.about}</p><p className="fine">Allergens: {l.allergens}</p>
     <p className="price">€{l.price.toFixed(2)} <span>{l.left_count} left, ends at {new Date(l.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></p>
     <button onClick={reserve} disabled={busy || !l.left_count}>{l.left_count ? 'Reserve one' : 'All taken'}</button>
     {msg && <p role="status"><b>{msg}</b></p>}</article>;
@@ -327,14 +327,14 @@ function App() {
         <a href="/legal" onClick={() => setMobileMenuOpen(false)}>Legal</a>
       </div>
     </nav>
-    <header><canvas ref={canvas} aria-hidden="true" /><h1>Good food.<br />Second chance.</h1><p>Reserve today’s unsold food from shops near you, before it gets thrown away.</p><a className="cta" href="#food">See what’s left</a></header>
+    <header><canvas ref={canvas} aria-hidden="true" /><h1>Good food.<br />Second chance.</h1><p>Reserve today’s unsold food from shops near you, before it gets thrown away.</p><p className="pickup-announcement"><strong>Pickup only — no delivery.</strong> Every reservation must be collected in person from the shop shown on the listing.</p><a className="cta" href="#food">See what’s left</a></header>
     <section className="steps reveal">{[['Shops list', 'A bakery posts what did not sell.'], ['You reserve', 'Take a portion and get a pickup code.'], ['Nothing wasted', 'Show the code, pay at the counter.']].map(([t, d], i) => <div key={t}><i>{i + 1}</i><h3>{t}</h3><p>{d}</p></div>)}</section>
     <section id="account" className="reveal access-section customer-access"><h2>Your account</h2><p className="access-intro">Reserve food and keep track of your pickups.</p><div className="access-panel"><span className="access-kicker">CUSTOMER</span><Customer account={customer} onLogin={async account=>{setCustomer(account);if(account)await refreshReservations();else setReservations([]);}} /></div></section>
     <section id="food" className="reveal">
       {customer && <div className="reservations" aria-live="polite"><h2>Your reservations</h2>{reservations.length===0&&<p className="fine">You have no reservations yet.</p>}
         {reservations.map(r => <article key={r.code}><h3>{r.title}</h3><p>{r.shop} · {r.address}, {r.city}</p><p><b>Pickup code: <span>{r.code}</span></b></p><p className="fine">{r.collected?'Collected':`Valid on ${new Intl.DateTimeFormat('en-GB',{timeZone:r.time_zone,dateStyle:'medium'}).format(new Date(new Date(r.expires_at).getTime()-1))} only — collect by 11:59 p.m. in the device's local time zone (${r.time_zone}).`}</p>{!r.collected && new Date(r.expires_at)>new Date() && <button type="button" className="cancel-reservation" disabled={!!cancelingReservation} onClick={()=>cancelReservation(r.code)}>{cancelingReservation===r.code?'Cancelling…':'Cancel reservation'}</button>}</article>)}
       </div>}
-      <h2>Available now</h2><p>Meals rescued so far: {data.saved}</p>
+      <h2>Available now</h2><p className="pickup-reminder"><strong>All Resqo orders are pickup only.</strong> Resqo does not offer delivery. Please make sure you or someone you trust can collect the food from the shop’s displayed address.</p><p>Meals rescued so far: {data.saved}</p>
       <button type="button" onClick={() => setListingsVisible(v => !v)} aria-expanded={listingsVisible} aria-controls="available-listings">{listingsVisible ? 'Hide all listings' : `Show all listings (${shown.length})`}</button>
       {listingsVisible && <>
         <div className="filters"><Dropdown label="Country" options={[['', 'All countries'], ...places.countries]} value={country} onChange={v => { setCountry(v); setCity(''); }} />
