@@ -199,7 +199,7 @@ test('customer and shop account deletion removes related data and restores uncol
 
     assert.equal((await post('publish', {
       title: 'Test bread', about: 'Fresh bread', allergens: 'gluten',
-      price: '1', count: '2', minutes: '60'
+      price: '1', originalPrice: '2', count: '2', minutes: '60'
     }, shopCookie)).status, 200);
 
     assert.equal((await post('registerCustomer', {
