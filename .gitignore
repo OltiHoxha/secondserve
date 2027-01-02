@@ -3,4 +3,6 @@ dist/
 data/
 public/geo/
 .env
-.vercel
+.env.*
+!.env.example
+.vercel/
