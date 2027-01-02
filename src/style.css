@@ -24,3 +24,21 @@ footer{padding:60px 6vw;border-top:1px solid #fbf6ea33}footer a{color:var(--lime
 .drop .trigger{font:inherit}
 
 .password-wrap{display:flex;align-items:stretch;gap:8px}.password-wrap input{flex:1;width:100%}.password-eye{display:grid;place-items:center;min-width:48px;padding:10px;border-radius:12px;background:#ffffff12;color:var(--cream);border:1px solid #fbf6ea44}.password-eye svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.text-action,.secondary-action{background:transparent;color:var(--lime);border:1px solid #c6f26766;justify-self:start;padding:10px 16px}.text-action:hover,.secondary-action:hover{background:#c6f26718}
+
+
+/* Clearly separated account portals */
+.access-section{position:relative}
+.access-section .access-intro{margin:12px 0 28px;max-width:560px;opacity:.75}
+.access-panel{max-width:760px;padding:clamp(22px,4vw,38px);border:1px solid #fbf6ea2b;border-radius:28px;background:linear-gradient(145deg,#173426,#10251b);box-shadow:0 24px 60px #0005}
+.access-panel form{margin-top:22px}
+.access-kicker{display:inline-flex;align-items:center;font-size:.72rem;letter-spacing:.18em;font-weight:800;color:var(--lime);padding:7px 12px;border:1px solid #c6f26755;border-radius:30px}
+.shop-access .access-panel{border-top:3px solid #7dd9b2}
+.shop-access .access-kicker{color:#7dd9b2;border-color:#7dd9b255}
+.admin-access .access-panel{border-top:3px solid #ff9b7e;background:linear-gradient(145deg,#34231f,#201b19)}
+.admin-access .access-kicker{color:#ff9b7e;border-color:#ff9b7e66}
+.auth-switch{display:flex;gap:8px;margin:24px 0 10px;padding:6px;max-width:420px;border:1px solid #fbf6ea33;border-radius:16px;background:#07170f}
+.auth-switch button{flex:1;background:transparent;color:var(--cream);border-radius:11px;padding:11px 16px}
+.auth-switch button.selected{background:var(--lime);color:var(--night)}
+.access-panel article{box-shadow:none;border:1px solid #0d1f1615}
+.access-panel>div>h3,.access-panel form>h3{margin-top:8px}
+@media(max-width:600px){.access-panel{padding:20px;border-radius:20px}.auth-switch{width:100%}}
