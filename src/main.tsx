@@ -27,9 +27,12 @@ function tilt(e: PointerEvent<HTMLElement>) {
 
 // Shrinks the photo to a small JPEG, which also removes location data.
 async function shrink(file: File) {
-  const img = await createImageBitmap(file), k = Math.min(1, 900 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+  if(file.size>8*1024*1024) throw new Error('Please choose an image smaller than 8 MB.');
+  const img = await createImageBitmap(file);
+  if(img.width*img.height>40000000){img.close();throw new Error('This image is too large to process.');}
+  const k = Math.min(1, 900 / Math.max(img.width, img.height)), c = document.createElement('canvas');
   c.width = img.width * k; c.height = img.height * k; c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', .72).split(',')[1];
+  const result=c.toDataURL('image/jpeg', .72).split(',')[1];img.close();return result;
 }
 
 function Card({ l, customer, onReserved }: { l: Listing; customer: boolean; onReserved: () => void }) {
@@ -94,7 +97,7 @@ function Customer({ account, onLogin }: { account: CustomerAccount | null; onLog
       {(mode==='reset-code'||mode==='reset-password')&&<><label>Six-digit verification code<input value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,6))} inputMode="numeric" pattern="[0-9]{6}" minLength={6} maxLength={6} required autoComplete="one-time-code" placeholder="000000" readOnly={mode==='reset-password'}/></label>{mode==='reset-code'?<><p className="fine">Enter the code sent to your email. It expires in 3 minutes.</p><button type="button" className="secondary-action" onClick={resend} disabled={busy||cooldown>0}>{cooldown>0?'Resend code in '+cooldown+'s':'Resend verification code'}</button></>:<><p className="fine">Your code is verified. Choose a new password, then confirm it.</p><PasswordField label="New password" value={password} onChange={setPassword} autoComplete="new-password" placeholder="At least 8 characters"/><PasswordField label="Confirm new password" value={confirmPassword} onChange={setConfirmPassword} autoComplete="new-password" placeholder="Enter your new password again"/></>}</>}
       <button disabled={busy}>{mode==='register'?'Continue':mode==='verify'?'Verify email and create account':mode==='login'?'Log in':mode==='forgot'?'Send verification code':mode==='reset-code'?'Verify code':'Save new password'}</button>
       {mode==='login'&&<button type="button" className="text-action" onClick={()=>switchMode('forgot')}>Forgot password?</button>}
-      {mode!=='login'&&<button type="button" className="text-action" onClick={()=>switchMode('login')}>Back to login</button>}
+      {mode!=='login'&&<button type="button" className="text-action" onClick={()=>switchMode('login')} disabled={busy}>Back to login</button>}
       <p role="status" aria-live="polite">{msg}</p>
     </form>
   </>;
@@ -113,7 +116,7 @@ function Shop() {
   const logout=()=>run(async()=>{await api('logout',{});setAccount(null);setMyOffers([]);return 'Logged out.';});
   if(!account)return <form onSubmit={login}><h3>Shop login</h3><label>Shop name<input value={name} onChange={e=>setName(e.target.value)} required autoComplete="username"/></label><PasswordField label="Password" value={password} onChange={setPassword} autoComplete="current-password" placeholder="Enter your shop password" minLength={12}/><button disabled={busy}>Log in</button><p role="status">{msg}</p><p className="fine">Shop accounts are created by the Resqo administrator.</p></form>;
   return <>
-    <div><h3>{account.name}</h3><p className="fine">{account.address}, {account.city}, {new Intl.DisplayNames(['en'],{type:'region'}).of(account.country)}</p><button type="button" onClick={logout}>Log out</button></div>
+    <div><h3>{account.name}</h3><p className="fine">{account.address}, {account.city}, {new Intl.DisplayNames(['en'],{type:'region'}).of(account.country)}</p><button type="button" onClick={logout} disabled={busy}>Log out</button></div>
     <form onSubmit={publish}><h3>Publish surplus food</h3>
       <label>What is left?<input value={f.title} onChange={e=>set(x=>({...x,title:e.target.value}))} required maxLength={60}/></label>
       <label>Short description<input value={f.about} onChange={e=>set(x=>({...x,about:e.target.value}))} required maxLength={200}/></label>
@@ -124,10 +127,10 @@ function Shop() {
       {Number(f.minutes)>0&&<p className="fine">Ends at {new Date(Date.now()+Number(f.minutes)*60000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</p>}
       <label>Photo of the food<input type="file" accept="image/*" onChange={e=>{const file=e.target.files?.[0];set(x=>({...x,photo:''}));if(file)run(async()=>{const photo=await shrink(file);set(x=>({...x,photo}));return 'Photo ready.';});}}/></label>
       {f.photo&&<img className="preview" src={'data:image/jpeg;base64,'+f.photo} alt="Your food preview"/>}
-      <button type="button" onClick={()=>run(async()=>{const result=await api('describe',f);set(x=>({...x,about:result.about}));return 'Read the draft before publishing.';})}>Write it with AI</button>
+      <button type="button" disabled={busy} onClick={()=>run(async()=>{const result=await api('describe',f);set(x=>({...x,about:result.about}));return 'Read the draft before publishing.';})}>Write it with AI</button>
       <button disabled={busy}>Publish listing</button>
     </form>
-    <h3>Your active listings</h3>{myOffers.map(o=><article key={o.id}><b>{o.title}</b><p>{o.left_count} portions · €{Number(o.price).toFixed(2)} · ends {new Date(o.until).toLocaleString()}</p><button type='button' onClick={()=>{if(confirm('Delete this listing?'))run(async()=>{await api('deleteMyOffer',{id:o.id});await refreshOffers();window.dispatchEvent(new Event('offers'));return 'Your listing was deleted.';});}}>Delete my listing</button></article>)}{!myOffers.length&&<p className='fine'>You have no active listings.</p>}
+    <h3>Your active listings</h3>{myOffers.map(o=><article key={o.id}><b>{o.title}</b><p>{o.left_count} portions · €{Number(o.price).toFixed(2)} · ends {new Date(o.until).toLocaleString()}</p><button type='button' disabled={busy} onClick={()=>{if(confirm('Delete this listing?'))run(async()=>{await api('deleteMyOffer',{id:o.id});await refreshOffers();window.dispatchEvent(new Event('offers'));return 'Your listing was deleted.';});}}>Delete my listing</button></article>)}{!myOffers.length&&<p className='fine'>You have no active listings.</p>}
     <form onSubmit={collect}><h3>Confirm a pickup</h3><p className="fine">Enter the customer's 8-character pickup code.</p><label>Pickup code<input value={pickupCode} onChange={e=>setPickupCode(e.target.value.toUpperCase())} minLength={8} maxLength={8} required autoComplete="off"/></label><button disabled={busy||pickupCode.length!==8}>Confirm pickup</button></form>
     <p role="status" aria-live="polite">{msg}</p>
   </>;
@@ -145,7 +148,7 @@ function Admin() {
   const create=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('createShop',form);setForm({name:'',password:'',country:'XK',city:'Pristina',address:''});(e.target as HTMLFormElement).reset();await refresh();return 'Shop account created.';})};
   const logout=()=>run(async()=>{await api('logout',{});setRole(false);return 'Logged out.';});
   if(!role)return <form onSubmit={login}><h3>Administrator login</h3><PasswordField label="Admin password" value={password} onChange={setPassword} autoComplete="current-password" placeholder="Enter your admin password" minLength={16}/><button disabled={busy}>Admin login</button><p role="status">{msg}</p></form>;
-  return <div className="admin-panel"><h3>Resqo administration</h3><button type="button" onClick={logout}>Log out</button>
+  return <div className="admin-panel"><h3>Resqo administration</h3><button type="button" onClick={logout} disabled={busy}>Log out</button>
     <form onSubmit={create}><h3>Create a shop account</h3>
       <label>Shop name<input value={form.name} onChange={e=>setForm(x=>({...x,name:e.target.value}))} required maxLength={60}/></label>
       <PasswordField label="Shop password (at least 12 characters)" value={form.password} onChange={password=>setForm(x=>({...x,password}))} autoComplete="new-password" placeholder="At least 12 characters" minLength={12}/>
@@ -154,8 +157,8 @@ function Admin() {
       <label>Full address<input value={form.address} onChange={e=>setForm(x=>({...x,address:e.target.value}))} required maxLength={120}/></label>
       <button disabled={busy}>Create shop</button>
     </form>
-    <h3>Shop accounts</h3>{shops.map(s=><article key={s.id}><b>{s.name}</b><p>{s.address}, {s.city} · {s.active?'Active':'Disabled'}</p><button type="button" onClick={()=>run(async()=>{await api('setShopActive',{id:s.id,active:!s.active});await refresh();return s.active?'Shop disabled.':'Shop enabled.';})}>{s.active?'Disable':'Enable'} account</button></article>)}
-    <h3>All listings</h3>{offers.map(o=><article key={o.id}><b>{o.title}</b><p>{o.shop} · {o.address}, {o.city}</p><p className="fine">{o.left_count} portions · {new Date(o.until).toLocaleString()}</p><button type="button" onClick={()=>{if(confirm('Permanently delete this listing?'))run(async()=>{await api('deleteOffer',{id:o.id});await refresh();window.dispatchEvent(new Event('offers'));return 'Listing deleted.';});}}>Delete listing</button></article>)}
+    <h3>Shop accounts</h3>{shops.map(s=><article key={s.id}><b>{s.name}</b><p>{s.address}, {s.city} · {s.active?'Active':'Disabled'}</p><button type="button" disabled={busy} onClick={()=>run(async()=>{await api('setShopActive',{id:s.id,active:!s.active});await refresh();return s.active?'Shop disabled.':'Shop enabled.';})}>{s.active?'Disable':'Enable'} account</button></article>)}
+    <h3>All listings</h3>{offers.map(o=><article key={o.id}><b>{o.title}</b><p>{o.shop} · {o.address}, {o.city}</p><p className="fine">{o.left_count} portions · {new Date(o.until).toLocaleString()}</p><button type="button" disabled={busy} onClick={()=>{if(confirm('Permanently delete this listing?'))run(async()=>{await api('deleteOffer',{id:o.id});await refresh();window.dispatchEvent(new Event('offers'));return 'Listing deleted.';});}}>Delete listing</button></article>)}
     <p role="status" aria-live="polite">{msg}</p>
   </div>;
 }
@@ -172,8 +175,8 @@ function App() {
   useEffect(() => {
     const load = () => fetch('/api/offers').then(r => r.ok ? r.json().then(set) : null).catch(() => {});
     load(); const timer = setInterval(() => !document.hidden && load(), 10000), soon = () => setTimeout(load, 300);
-    addEventListener('offers', soon); addEventListener('click', soon);
-    return () => { clearInterval(timer); removeEventListener('offers', soon); removeEventListener('click', soon); };
+    addEventListener('offers', soon);
+    return () => { clearInterval(timer); removeEventListener('offers', soon); };
   }, []);
   useEffect(() => { try { return scene(canvas.current!); } catch { canvas.current!.hidden = true; } }, []);
   useEffect(() => {
