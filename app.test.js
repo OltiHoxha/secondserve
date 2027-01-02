@@ -8,7 +8,7 @@ test('publishing and administration require authenticated accounts', async () =>
   const adminPassword = 'a'.repeat(32);
   const shopPassword = 's'.repeat(16);
   const db = await openDb('', null);
-  const app = createServer(createHandler(db, { adminPassword })).listen(0);
+  const app = createServer(createHandler(db, { adminPassword, customerPasswordSecret: 'c'.repeat(64) })).listen(0);
   await new Promise(resolve => app.once('listening', resolve));
   const base = 'http://127.0.0.1:' + app.address().port + '/api/';
   const post = (action, body, cookie) => fetch(base + action, {
@@ -28,6 +28,19 @@ test('publishing and administration require authenticated accounts', async () =>
     const shopCookie = login.headers.get('set-cookie').split(';')[0];
     const listing = { title:'Bread', about:'Fresh.', allergens:'gluten', price:'2', count:'1', minutes:'20' };
     assert.equal((await post('publish', listing, shopCookie)).status, 200);
+    assert.equal((await post('reserve', { id: 1 })).status, 401);
+    const customerPassword = 'CustomerPass123!';
+    const registered = await post('registerCustomer', { fullName: 'Test Customer', password: customerPassword });
+    assert.equal(registered.status, 200);
+    const customerCookie = registered.headers.get('set-cookie').split(';')[0];
+    assert.equal((await post('reserve', { id: 1 }, customerCookie)).status, 200);
+    const customerReservations = await post('customerReservations', {}, customerCookie);
+    assert.equal(customerReservations.status, 200);
+    assert.equal((await customerReservations.json()).reservations.length, 1);
+    const duplicatePassword = await post('registerCustomer', { fullName: 'Another Customer', password: customerPassword });
+    assert.equal(duplicatePassword.status, 422);
+    const wrongCaseLogin = await post('login', { role: 'customer', fullName: 'Test Customer', password: 'customerpass123!' });
+    assert.equal(wrongCaseLogin.status, 401);
     assert.equal((await post('adminOffers', {}, shopCookie)).status, 401);
     const adminOffers = await post('adminOffers', {}, adminCookie);
     assert.equal(adminOffers.status, 200);
