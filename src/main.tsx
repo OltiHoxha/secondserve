@@ -90,12 +90,12 @@ function Customer({ account, onLogin }: { account: CustomerAccount | null; onLog
     <div className="auth-switch"><button type="button" className={mode==='register'?'selected':''} onClick={()=>switchMode('register')} disabled={busy}>Create account</button><button type="button" className={mode==='login'?'selected':''} onClick={()=>switchMode('login')} disabled={busy}>Log in</button></div>
     <form onSubmit={run}>
       <h3>{mode==='register'?'Create your customer account':mode==='verify'?'Verify your email':mode==='login'?'Customer login':mode==='forgot'?'Forgot your password?':mode==='reset-code'?'Verify your reset code':'Choose a new password'}</h3>
-      <label>Email address<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required maxLength={254} autoComplete="email" placeholder="you@example.com" readOnly={mode==='verify'}/></label>
-      {mode==='register'&&<><label>Your name<input value={name} onChange={e=>setName(e.target.value)} required maxLength={80} autoComplete="name" placeholder="Your full name"/></label><PasswordField label="Password" value={password} onChange={setPassword} autoComplete="new-password" placeholder="At least 8 characters"/><PasswordField label="Confirm password" value={confirmPassword} onChange={setConfirmPassword} autoComplete="new-password" placeholder="Enter your password again"/></>}
+      <label>Email address<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required maxLength={254} autoComplete="off" placeholder="you@example.com" readOnly={mode==='verify'}/></label>
+      {mode==='register'&&<><label>Your name<input value={name} onChange={e=>setName(e.target.value)} required maxLength={80} autoComplete="name" placeholder="Your full name"/></label><PasswordField label="Password" value={password} onChange={setPassword} autoComplete="off" placeholder="At least 8 characters"/><PasswordField label="Confirm password" value={confirmPassword} onChange={setConfirmPassword} autoComplete="off" placeholder="Enter your password again"/></>}
       {mode==='verify'&&<><label>Six-digit email verification code<input value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,6))} inputMode="numeric" pattern="[0-9]{6}" minLength={6} maxLength={6} required autoComplete="one-time-code" placeholder="000000"/></label><p className="fine">The code expires in 3 minutes. If it expires, go back to signup and submit again to request a new one.</p></>}
-      {mode==='login'&&<PasswordField label="Password" value={password} onChange={setPassword} autoComplete="current-password" placeholder="Enter your password"/>}
+      {mode==='login'&&<PasswordField label="Password" value={password} onChange={setPassword} autoComplete="off" placeholder="Enter your password"/>}
       {mode==='forgot'&&<p className="fine">We'll email you a six-digit code. It expires after 3 minutes.</p>}
-      {(mode==='reset-code'||mode==='reset-password')&&<><label>Six-digit verification code<input value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,6))} inputMode="numeric" pattern="[0-9]{6}" minLength={6} maxLength={6} required autoComplete="one-time-code" placeholder="000000" readOnly={mode==='reset-password'}/></label>{mode==='reset-code'?<><p className="fine">Enter the code sent to your email. It expires in 3 minutes.</p><button type="button" className="secondary-action" onClick={resend} disabled={busy||cooldown>0}>{cooldown>0?'Resend code in '+cooldown+'s':'Resend verification code'}</button></>:<><p className="fine">Your code is verified. Choose a new password, then confirm it.</p><PasswordField label="New password" value={password} onChange={setPassword} autoComplete="new-password" placeholder="At least 8 characters"/><PasswordField label="Confirm new password" value={confirmPassword} onChange={setConfirmPassword} autoComplete="new-password" placeholder="Enter your new password again"/></>}</>}
+      {(mode==='reset-code'||mode==='reset-password')&&<><label>Six-digit verification code<input value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,6))} inputMode="numeric" pattern="[0-9]{6}" minLength={6} maxLength={6} required autoComplete="one-time-code" placeholder="000000" readOnly={mode==='reset-password'}/></label>{mode==='reset-code'?<><p className="fine">Enter the code sent to your email. It expires in 3 minutes.</p><button type="button" className="secondary-action" onClick={resend} disabled={busy||cooldown>0}>{cooldown>0?'Resend code in '+cooldown+'s':'Resend verification code'}</button></>:<><p className="fine">Your code is verified. Choose a new password, then confirm it.</p><PasswordField label="New password" value={password} onChange={setPassword} autoComplete="off" placeholder="At least 8 characters"/><PasswordField label="Confirm new password" value={confirmPassword} onChange={setConfirmPassword} autoComplete="off" placeholder="Enter your new password again"/></>}</>}
       <button disabled={busy}>{mode==='register'?'Continue':mode==='verify'?'Verify email and create account':mode==='login'?'Log in':mode==='forgot'?'Send verification code':mode==='reset-code'?'Verify code':'Save new password'}</button>
       {mode==='login'&&<button type="button" className="text-action" onClick={()=>switchMode('forgot')}>Forgot password?</button>}
       {mode!=='login'&&<button type="button" className="text-action" onClick={()=>switchMode('login')} disabled={busy}>Back to login</button>}
@@ -115,7 +115,7 @@ function Shop() {
   const publish=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('publish',f);await refreshOffers();set({title:'',about:'',allergens:'',price:'',count:'',minutes:'',photo:''});(e.target as HTMLFormElement).reset();window.dispatchEvent(new Event('offers'));return 'Your food is live.';})};
   const collect=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('collect',{code:pickupCode});setPickupCode('');return 'Collected. One meal saved.';})};
   const logout=()=>run(async()=>{await api('logout',{});setAccount(null);setMyOffers([]);return 'Logged out.';});
-  if(!account)return <form onSubmit={login}><h3>Shop login</h3><label>Shop name<input value={name} onChange={e=>setName(e.target.value)} required autoComplete="username"/></label><PasswordField label="Password" value={password} onChange={setPassword} autoComplete="current-password" placeholder="Enter your shop password" minLength={12}/><button disabled={busy}>Log in</button><p role="status">{msg}</p><p className="fine">Shop accounts are created by the Resqo administrator.</p></form>;
+  if(!account)return <form onSubmit={login}><h3>Shop login</h3><label>Shop name<input value={name} onChange={e=>setName(e.target.value)} required autoComplete="username"/></label><PasswordField label="Password" value={password} onChange={setPassword} autoComplete="off" placeholder="Enter your shop password" minLength={12}/><button disabled={busy}>Log in</button><p role="status">{msg}</p><p className="fine">Shop accounts are created by the Resqo administrator.</p></form>;
   return <>
     <div><h3>{account.name}</h3><p className="fine">{account.address}, {account.city}, {new Intl.DisplayNames(['en'],{type:'region'}).of(account.country)}</p><button type="button" onClick={logout} disabled={busy}>Log out</button></div>
     <form onSubmit={publish}><h3>Publish surplus food</h3>
@@ -149,17 +149,17 @@ function Admin() {
   const login=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('login',{role:'admin',password});setRole(true);setPassword('');await refresh();return 'Admin access granted.';})};
   const create=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('createShop',form);setForm({name:'',password:'',country:'XK',city:'Pristina',address:''});(e.target as HTMLFormElement).reset();await refresh();return 'Shop account created.';})};
   const logout=()=>run(async()=>{await api('logout',{});setRole(false);return 'Logged out.';});
-  if(!role)return <form onSubmit={login}><h3>Administrator login</h3><PasswordField label="Admin password" value={password} onChange={setPassword} autoComplete="current-password" placeholder="Enter your admin password" minLength={16}/><button disabled={busy}>Admin login</button><p role="status">{msg}</p></form>;
+  if(!role)return <form onSubmit={login}><h3>Administrator login</h3><PasswordField label="Admin password" value={password} onChange={setPassword} autoComplete="off" placeholder="Enter your admin password" minLength={16}/><button disabled={busy}>Admin login</button><p role="status">{msg}</p></form>;
   return <div className="admin-panel"><h3>Resqo administration</h3><button type="button" onClick={logout} disabled={busy}>Log out</button>
     <form onSubmit={create}><h3>Create a shop account</h3>
       <label>Shop name<input value={form.name} onChange={e=>setForm(x=>({...x,name:e.target.value}))} required maxLength={60}/></label>
-      <PasswordField label="Shop password (at least 12 characters)" value={form.password} onChange={password=>setForm(x=>({...x,password}))} autoComplete="new-password" placeholder="At least 12 characters" minLength={12}/>
+      <PasswordField label="Shop password (at least 12 characters)" value={form.password} onChange={password=>setForm(x=>({...x,password}))} autoComplete="off" placeholder="At least 12 characters" minLength={12}/>
       <Dropdown label="Country" options={places.countries} value={form.country} onChange={country=>setForm(x=>({...x,country,city:''}))}/>
       <Dropdown label="City" options={places.cities} value={form.city} custom disabled={!form.country} onChange={city=>setForm(x=>({...x,city}))}/>
       <label>Full address<input value={form.address} onChange={e=>setForm(x=>({...x,address:e.target.value}))} required maxLength={120}/></label>
       <button disabled={busy}>Create shop</button>
     </form>
-    <h3>Shop accounts</h3>{shops.map(s=><article key={s.id} className="admin-shop-card"><b>{s.name}</b><p>{s.address}, {s.city} · {s.active?'Active':'Disabled'}</p><button type="button" disabled={busy} onClick={()=>run(async()=>{await api('setShopActive',{id:s.id,active:!s.active});await refresh();return s.active?'Shop disabled.':'Shop enabled.';})}>{s.active?'Disable':'Enable'} account</button><div className="admin-password-reset"><label>Set a new shop password<PasswordField label="New password (12+ characters)" value={shopPasswords[s.id]||''} onChange={value=>setShopPasswords(current=>({...current,[s.id]:value}))} autoComplete="new-password" minLength={12} placeholder="Enter a new password"/></label><button type="button" disabled={busy||(shopPasswords[s.id]||'').length<12} onClick={()=>run(async()=>{await api('setShopPassword',{id:s.id,password:shopPasswords[s.id]});setShopPasswords(current=>({...current,[s.id]:''}));return 'Password changed. All existing shop sessions were signed out.';})}>Change password</button></div></article>)}
+    <h3>Shop accounts</h3>{shops.map(s=><article key={s.id} className="admin-shop-card"><b>{s.name}</b><p>{s.address}, {s.city} · {s.active?'Active':'Disabled'}</p><button type="button" disabled={busy} onClick={()=>run(async()=>{await api('setShopActive',{id:s.id,active:!s.active});await refresh();return s.active?'Shop disabled.':'Shop enabled.';})}>{s.active?'Disable':'Enable'} account</button><div className="admin-password-reset"><label>Set a new shop password<PasswordField label="New password (12+ characters)" value={shopPasswords[s.id]||''} onChange={value=>setShopPasswords(current=>({...current,[s.id]:value}))} autoComplete="off" minLength={12} placeholder="Enter a new password"/></label><button type="button" disabled={busy||(shopPasswords[s.id]||'').length<12} onClick={()=>run(async()=>{await api('setShopPassword',{id:s.id,password:shopPasswords[s.id]});setShopPasswords(current=>({...current,[s.id]:''}));return 'Password changed. All existing shop sessions were signed out.';})}>Change password</button></div></article>)}
     <h3>All listings</h3>{offers.map(o=><article key={o.id}><b>{o.title}</b><p>{o.shop} · {o.address}, {o.city}</p><p className="fine">{o.left_count} portions · {new Date(o.until).toLocaleString()}</p><button type="button" disabled={busy} onClick={()=>{if(confirm('Permanently delete this listing?'))run(async()=>{await api('deleteOffer',{id:o.id});await refresh();window.dispatchEvent(new Event('offers'));return 'Listing deleted.';});}}>Delete listing</button></article>)}
     <p role="status" aria-live="polite">{msg}</p>
   </div>;
@@ -193,8 +193,44 @@ function App() {
     const io = new IntersectionObserver(es => es.forEach(e => e.isIntersecting && e.target.classList.add('seen')), { threshold: 0 });
     document.querySelectorAll('.reveal').forEach(el => io.observe(el)); return () => io.disconnect();
   }, []);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const navRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const closeOutside = (event: Event) => {
+      if (!navRef.current?.contains(event.target as Node)) setMobileMenuOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [mobileMenuOpen]);
   return <>
-    <nav><b>Resqo</b>{customer && <span className="fine">Hello, {customer.name}</span>}<a href="#food">Find food</a><a href="#account">My account</a><a href="#shop">For shops</a><a href="#admin">Admin</a></nav>
+    <nav ref={navRef}>
+      <b>Resqo</b>
+      {customer && <span className="fine">Hello, {customer.name}</span>}
+      <button
+        type="button"
+        className="nav-menu-toggle"
+        aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+        aria-expanded={mobileMenuOpen}
+        aria-controls="primary-navigation"
+        onClick={() => setMobileMenuOpen(open => !open)}
+      >
+        <span/><span/><span/>
+      </button>
+      <div id="primary-navigation" className={'nav-links' + (mobileMenuOpen ? ' open' : '')}>
+        <a href="#food" onClick={() => setMobileMenuOpen(false)}>Find food</a>
+        <a href="#account" onClick={() => setMobileMenuOpen(false)}>My account</a>
+        <a href="#shop" onClick={() => setMobileMenuOpen(false)}>For shops</a>
+        <a href="#admin" onClick={() => setMobileMenuOpen(false)}>Admin</a>
+      </div>
+    </nav>
     <header><canvas ref={canvas} aria-hidden="true" /><h1>Good food.<br />Second chance.</h1><p>Reserve today’s unsold food from shops near you, before it gets thrown away.</p><a className="cta" href="#food">See what’s left</a></header>
     <section className="steps reveal">{[['Shops list', 'A bakery posts what did not sell.'], ['You reserve', 'Take a portion and get a pickup code.'], ['Nothing wasted', 'Show the code, pay at the counter.']].map(([t, d], i) => <div key={t}><i>{i + 1}</i><h3>{t}</h3><p>{d}</p></div>)}</section>
     <section id="account" className="reveal access-section customer-access"><h2>Your account</h2><p className="access-intro">Reserve food and keep track of your pickups.</p><div className="access-panel"><span className="access-kicker">CUSTOMER</span><Customer account={customer} onLogin={async account=>{setCustomer(account);if(account)await refreshReservations();else setReservations([]);}} /></div></section>
