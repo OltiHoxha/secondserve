@@ -78,7 +78,10 @@ test('email verification protects customer, shop and admin logins; remembered de
     const shopCookie = sessionCookie(shopLogin);
     assert.ok(shopCookie.startsWith('resqo_session='));
 
-    const listing = { title: 'Bread', about: 'Fresh.', allergens: 'gluten', price: '2', count: '2', minutes: '20' };
+    const listing = { title: 'Bread', about: 'Fresh.', allergens: 'gluten', price: '2', originalPrice: '3', count: '2', minutes: '20' };
+    assert.equal((await post('publish', { ...listing, originalPrice: '' }, shopCookie)).status, 400);
+    assert.equal((await post('publish', { ...listing, originalPrice: '2' }, shopCookie)).status, 400);
+    assert.equal((await post('publish', { ...listing, originalPrice: '1.50' }, shopCookie)).status, 400);
     assert.equal((await post('publish', listing, shopCookie)).status, 200);
     assert.equal((await post('deleteMyOffer', { id: 1 }, shopCookie)).status, 200);
     assert.equal((await post('publish', listing, shopCookie)).status, 200);
