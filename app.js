@@ -90,9 +90,23 @@ export function createHandler(db, { adminPassword, key, fetchFn = fetch }) {
       if(!b.active) await db.q('DELETE FROM sessions WHERE shop_id=$1',[Number(b.id)]);
       return {};
     },
+    myOffers: async (b, ip, req) => {
+      const account = await session(req, 'shop');
+      return { offers: await db.q('SELECT id,title,price::float,left_count,until FROM offers WHERE shop=$1 AND until>now() ORDER BY until DESC', [account.name]) };
+    },
+    deleteMyOffer: async (b, ip, req) => {
+      const account = await session(req, 'shop');
+      const id = Number(b.id);
+      if (!Number.isInteger(id) || id < 1) throw 400;
+      const [owned] = await db.q('SELECT id FROM offers WHERE id=$1 AND shop=$2', [id, account.name]);
+      if (!owned) throw 404;
+      await db.q('DELETE FROM claims WHERE offer=$1', [id]);
+      await db.q('DELETE FROM offers WHERE id=$1 AND shop=$2', [id, account.name]);
+      return {};
+    },
     adminOffers: async (b, ip, req) => {
       await session(req,'admin');
-      return { offers: await db.q('SELECT id,shop,country,city,address,title,price::float,left_count,until FROM offers ORDER BY until DESC LIMIT 500') };
+      return { offers: await db.q('SELECT id,shop,country,city,address,title,price::float,left_count,until FROM offers WHERE until>now() ORDER BY until DESC LIMIT 500') };
     },
     deleteOffer: async (b, ip, req) => {
       await session(req,'admin');
