@@ -71,6 +71,7 @@ async function shop(b, ip) {
 }
 
   const routes = {
+    
     reserve: async (b, ip) => {
   await limit('r' + ip, 5);
 
@@ -101,7 +102,6 @@ async function shop(b, ip) {
   if (!row) throw 409;
 
   return row;
-}
 
     },
     publish: async (b, ip) => {
