@@ -33,6 +33,6 @@ export function Legal() {
         <h4>Questions</h4><p>For account access, password resets or commercial questions, contact <a href="mailto:hoxhawebs@gmail.com">hoxhawebs@gmail.com</a>. Never send your current password by email.</p>
       </article>
     </div>
-    <p className="legal-disclaimer">These pages are an operational draft, not legal advice. Before accepting customers or charging shops, replace the operator placeholder, confirm the actual fee and refund arrangements, and have the documents reviewed for Kosovo and any other countries where Resqo operates.</p>
+    <p className="legal-disclaimer">Resqo is currently a demo. Fees, payment terms, access periods and refund or cancellation arrangements have not been finalised and must be agreed and clearly communicated before any commercial launch or payments are accepted. These pages are preliminary information, not legal advice, and must be reviewed for Kosovo and any other countries where Resqo operates before launch.</p>
   </section>;
 }
