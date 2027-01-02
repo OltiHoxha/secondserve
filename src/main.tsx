@@ -8,7 +8,8 @@ type Listing = { id: number; shop: string; country: string; city: string; addres
 const ERRORS: Record<number, string> = { 401: 'Wrong shop password.', 402: 'Your subscription has ended.', 404: 'Code not found or already used.', 413: 'That photo is too big.', 415: 'That photo could not be used.', 409: 'That one is gone.', 429: 'Too many requests. Please wait before trying again.', 503: 'This is not set up yet. Check the server settings.' };
 async function api(action: string, body: object) {
   const res = await fetch('/api/' + action, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
-  if (!res?.ok) {
+  if (!res) throw new Error('Could not connect. Check your internet connection and try again.');
+  if (!res.ok) {
     const data = await res.json().catch(() => ({}));
     const error = new Error(ERRORS[res.status] ?? 'That did not work. Check the fields and try again.') as Error & { status?: number; code?: string; retryAfter?: number };
     Object.assign(error, { status: res.status, ...data });
