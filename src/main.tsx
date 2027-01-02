@@ -53,8 +53,9 @@ function Card({ l, onReserved }: { l: Listing; onReserved: (reservation: SavedRe
 }
 
 function Shop() {
-  const empty = { password: '', shop: '', country: '', city: '', address: '', photo: '', title: '', about: '', allergens: '', price: '', count: '', minutes: '', code: '' };
+  const empty = { password: '', shop: '', country: '', city: '', address: '', photo: '', title: '', about: '', allergens: '', price: '', count: '', minutes: '' };
   const [f, set] = useState(empty), [msg, say] = useState(''), [busy, wait] = useState(false), [lockSeconds, setLockSeconds] = useState(0);
+  const [pickupPassword, setPickupPassword] = useState(''), [pickupCode, setPickupCode] = useState('');
   useEffect(() => {
     if (lockSeconds <= 0) return;
     const timer = window.setInterval(() => setLockSeconds(s => Math.max(0, s - 1)), 1000);
@@ -65,24 +66,35 @@ function Shop() {
     <label>{label}<input type={type} step={name === 'price' ? '0.01' : undefined} value={f[name]} onChange={e => set({ ...f, [name]: e.target.value })} /></label>;
   const run = async (fn: () => Promise<string>) => { wait(true); try { say(await fn()); } catch (e) { const error = e as Error & { code?: string; retryAfter?: number }; if (error.code === 'SHOP_LOCKED') { setLockSeconds(error.retryAfter ?? 30); say('Too many incorrect passwords.'); } else say(error.message); } finally { wait(false); } };
   const publish = (e: FormEvent) => { e.preventDefault(); run(async () => { if (!f.country || !f.city) throw new Error('Choose a country and a city.'); await api('publish', f); set({ ...empty, password: f.password, shop: f.shop, country: f.country, city: f.city, address: f.address }); (e.target as HTMLFormElement).reset(); window.dispatchEvent(new Event('offers')); return 'Your food is live.'; }); };
-  return <form onSubmit={publish}>
-    {field('password', 'Shop password', 'password')}{field('shop', 'Shop name')}<Dropdown label="Country" options={countries} value={f.country} onChange={country => set(x => ({ ...x, country, city: '' }))} />
-    <Dropdown label="City" options={cities} value={f.city} custom disabled={!f.country} onChange={city => set(x => ({ ...x, city }))} />
-    {field('address', 'Address')}{field('title', 'What is left?')}
-    {field('about', 'Short description')}{field('allergens', 'Allergens (write none if none)')}{field('price', 'Price in euros', 'number')}{field('count', 'Portions', 'number')}{field('minutes', 'Minutes until pickup closes (5 to 1440)', 'number')}
-    {Number(f.minutes) > 0 && <p className="fine">Ends at {new Date(Date.now() + Number(f.minutes) * 60000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>}
-    <label>Photo of the food<input type="file" accept="image/*" onChange={e => { const file = e.target.files?.[0]; set(x => ({ ...x, photo: '' })); if (file) run(async () => { const photo = await shrink(file); set(x => ({ ...x, photo })); return 'Photo ready.'; }); }} /></label>
-    {f.photo && <img className="preview" src={'data:image/jpeg;base64,' + f.photo} alt="Your photo" />}
-    <button type="button" onClick={() => run(async () => { const { about } = await api('describe', f); set(x => ({ ...x, about })); return 'Read the draft before publishing.'; })}>Write it with AI</button>
-    <button disabled={busy}>Publish</button>{field('code', 'Customer pickup code')}
-    <button type="button" onClick={() => run(async () => { await api('collect', f); return 'Collected. One meal saved.'; })}>Confirm pickup</button>
-    <p role="status" aria-live="polite">{lockSeconds > 0 ? `Too many incorrect passwords. Try again in ${lockSeconds} second${lockSeconds === 1 ? '' : 's'}.` : msg}</p></form>;
+  const collect = (e: FormEvent) => { e.preventDefault(); run(async () => { await api('collect', { password: pickupPassword, code: pickupCode }); setPickupCode(''); (e.target as HTMLFormElement).reset(); return 'Collected. One meal saved.'; }); };
+  return <>
+    <form onSubmit={publish}>
+      {field('password', 'Shop password', 'password')}{field('shop', 'Shop name')}<Dropdown label="Country" options={countries} value={f.country} onChange={country => set(x => ({ ...x, country, city: '' }))} />
+      <Dropdown label="City" options={cities} value={f.city} custom disabled={!f.country} onChange={city => set(x => ({ ...x, city }))} />
+      {field('address', 'Address')}{field('title', 'What is left?')}
+      {field('about', 'Short description')}{field('allergens', 'Allergens (write none if none)')}{field('price', 'Price in euros', 'number')}{field('count', 'Portions', 'number')}{field('minutes', 'Minutes until pickup closes (5 to 1440)', 'number')}
+      {Number(f.minutes) > 0 && <p className="fine">Ends at {new Date(Date.now() + Number(f.minutes) * 60000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>}
+      <label>Photo of the food<input type="file" accept="image/*" onChange={e => { const file = e.target.files?.[0]; set(x => ({ ...x, photo: '' })); if (file) run(async () => { const photo = await shrink(file); set(x => ({ ...x, photo })); return 'Photo ready.'; }); }} /></label>
+      {f.photo && <img className="preview" src={'data:image/jpeg;base64,' + f.photo} alt="Your photo" />}
+      <button type="button" onClick={() => run(async () => { const { about } = await api('describe', f); set(x => ({ ...x, about })); return 'Read the draft before publishing.'; })}>Write it with AI</button>
+      <button disabled={busy}>Publish</button>
+    </form>
+    <form onSubmit={collect}>
+      <h3>Confirm a pickup</h3>
+      <p className="fine">To confirm a collection, you only need your shop password and the customer's 8-character pickup code. The food listing details are not required.</p>
+      <label>Shop password<input type="password" value={pickupPassword} onChange={e => setPickupPassword(e.target.value)} required /></label>
+      <label>Customer pickup code<input type="text" value={pickupCode} onChange={e => setPickupCode(e.target.value.toUpperCase())} maxLength={8} minLength={8} autoComplete="off" required /></label>
+      <button disabled={busy || !pickupPassword || pickupCode.length !== 8}>Confirm pickup</button>
+    </form>
+    <p role="status" aria-live="polite">{lockSeconds > 0 ? `Too many incorrect passwords. Try again in ${lockSeconds} second${lockSeconds === 1 ? '' : 's'}.` : msg}</p>
+  </>;
 }
 
 function App() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [data, set] = useState<{ offers: Listing[]; saved: number }>({ offers: [], saved: 0 });
   const [reservations, setReservations] = useState<SavedReservation[]>(loadReservations);
+  const [listingsVisible, setListingsVisible] = useState(true);
   function saveReservation(reservation: SavedReservation) {
     setReservations(current => {
       const next = [...current, reservation];
@@ -119,9 +131,12 @@ function App() {
         {reservations.map((r, i) => <article key={`${r.savedAt}-${i}`}><h3>{r.title}</h3><p>{r.shop} · {r.address}</p><p><b>Pickup code: <span>{r.code}</span></b></p><p className="fine">Pickup closes at {new Date(r.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.</p><button type="button" onClick={() => removeReservation(r.savedAt)}>Remove saved code</button></article>)}
       </div>}
       <h2>Available now</h2><p>Meals rescued so far: {data.saved}</p>
-      <div className="filters"><Dropdown label="Country" options={[['', 'All countries'], ...places.countries]} value={country} onChange={v => { setCountry(v); setCity(''); }} />
-      <Dropdown label="City" options={[['', 'All cities'], ...places.cities]} value={city} custom disabled={!country} onChange={setCity} /></div>
-      <div className="grid">{shown.map(l => <Card key={l.id} l={l} onReserved={saveReservation} />)}</div>{!shown.length && <p>Nothing listed here right now.</p>}</section>
+      <button type="button" onClick={() => setListingsVisible(v => !v)} aria-expanded={listingsVisible} aria-controls="available-listings">{listingsVisible ? 'Hide all listings' : `Show all listings (${shown.length})`}</button>
+      {listingsVisible && <>
+        <div className="filters"><Dropdown label="Country" options={[['', 'All countries'], ...places.countries]} value={country} onChange={v => { setCountry(v); setCity(''); }} />
+        <Dropdown label="City" options={[['', 'All cities'], ...places.cities]} value={city} custom disabled={!country} onChange={setCity} /></div>
+        <div id="available-listings" className="grid">{shown.map(l => <Card key={l.id} l={l} onReserved={saveReservation} />)}</div>{!shown.length && <p>Nothing listed here right now.</p>}
+      </></section>
     <section id="shop" className="reveal"><h2>Sell what’s left</h2><Shop /></section>
     <footer><p>Own a business? Email <a href="mailto:hoxhawebs@gmail.com">hoxhawebs@gmail.com</a> for the shop password.</p><small>City data from <a href="https://www.geonames.org">GeoNames</a>, CC BY 4.0.</small></footer></>;
 }
