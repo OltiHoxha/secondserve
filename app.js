@@ -229,11 +229,11 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
           WHERE o.id=x.offer AND o.until>now()
           RETURNING o.id
         ), removed_resets AS (
-          DELETE FROM customer_password_resets WHERE email=(SELECT email FROM target)
+          DELETE FROM customer_password_resets WHERE email=(SELECT email FROM target) RETURNING email
         ), removed_pending AS (
-          DELETE FROM pending_customer_registrations WHERE email=(SELECT email FROM target)
+          DELETE FROM pending_customer_registrations WHERE email=(SELECT email FROM target) RETURNING email
         ), removed_sessions AS (
-          DELETE FROM sessions WHERE customer_id=$1
+          DELETE FROM sessions WHERE customer_id=$1 RETURNING token_hash
         ), removed_account AS (
           DELETE FROM customer_accounts WHERE id=$1 AND (SELECT count(*) FROM restored)>=0 AND (SELECT count(*) FROM removed_resets)>=0 AND (SELECT count(*) FROM removed_pending)>=0 AND (SELECT count(*) FROM removed_sessions)>=0 RETURNING id
         )
@@ -253,7 +253,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
         ), removed_offers AS (
           DELETE FROM offers WHERE shop=(SELECT name FROM target) AND (SELECT count(*) FROM removed_claims)>=0 RETURNING id
         ), removed_sessions AS (
-          DELETE FROM sessions WHERE shop_id=$1
+          DELETE FROM sessions WHERE shop_id=$1 RETURNING token_hash
         ), removed_account AS (
           DELETE FROM shop_accounts WHERE id=$1 AND (SELECT count(*) FROM removed_offers)>=0 AND (SELECT count(*) FROM removed_sessions)>=0 RETURNING id
         )
