@@ -6,7 +6,7 @@ const text = (v, max) => typeof v === 'string' && v.trim() && v.trim().length <=
 
 export function createHandler(db, { password, key, fetchFn = fetch }) {
   // Limits live in the database because Vercel forgets memory between requests.
-  const count = async who => (await db.q(`SELECT count(*)::int AS n FROM hits WHERE who=$1 AND at > now() - interval '10 minutes'`, [who]))[0].n;
+  const count = async (who, seconds = 600) => (await db.q(`SELECT count(*)::int AS n FROM hits WHERE who=$1 AND at > now() - ($2 * interval '1 second')`, [who, seconds]))[0].n;
   const hit = who => db.q('INSERT INTO hits (who) VALUES ($1)', [who]);
   async function limit(who, max) {
   const [row] = await db.q(
@@ -34,7 +34,7 @@ export function createHandler(db, { password, key, fetchFn = fetch }) {
 async function shop(b, ip) {
   if (!(password?.length >= 12)) throw 503;
 
-  if (await count('bad' + ip) >= 5) throw 429;
+  if (await count('bad' + ip, 30) >= 5) throw Object.assign(new Error('Shop password locked'), { status: 429, code: 'SHOP_LOCKED', retryAfter: 30 });
 
   // Only accept individually configured shop accounts.
   const list = password.split(';');
@@ -175,7 +175,8 @@ async function shop(b, ip) {
       send(200, await routes[action](body, ip));
     } catch (e) {
       if (typeof e !== 'number') console.error(e.message);
-      send(typeof e === 'number' ? e : 500, {});
+      const status = typeof e === 'number' ? e : Number.isInteger(e?.status) ? e.status : 500;
+      send(status, e?.code ? { code: e.code, retryAfter: e.retryAfter } : {});
     }
   };
 }
