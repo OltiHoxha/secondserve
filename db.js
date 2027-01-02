@@ -47,6 +47,7 @@ export async function openDb(url = process.env.DATABASE_URL, dir = 'data') {
       deleted_at timestamptz
     )`,
     `ALTER TABLE offers ADD COLUMN IF NOT EXISTS deleted_at timestamptz`,
+    `ALTER TABLE offers ADD COLUMN IF NOT EXISTS original_price numeric(8,2) CHECK (original_price IS NULL OR original_price > 0)`,
 
     `CREATE TABLE IF NOT EXISTS shop_accounts (
       id serial PRIMARY KEY,
