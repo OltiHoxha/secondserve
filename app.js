@@ -397,7 +397,7 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
     adminShops: async (b, ip, req) => {
       await session(req,'admin');
       await limit('admin-list-shops:' + ip, 60, 600);
-      return { shops: await db.q('SELECT id,name,country,city,address,active,created_at FROM shop_accounts ORDER BY name LIMIT 500') };
+      return { shops: await db.q('SELECT id,name,country,city,address,active,created_at FROM shop_accounts WHERE country=$1 ORDER BY name LIMIT 500', ['XK']) };
     },
     setShopActive: async (b, ip, req) => {
       await session(req,'admin');
@@ -421,7 +421,7 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
     myOffers: async (b, ip, req) => {
       const account = await session(req, 'shop');
       await limit('shop-list-offers:' + account.shop_id, 60, 600);
-      return { offers: await db.q('SELECT id,title,price::float,original_price::float,left_count,until FROM offers WHERE shop=$1 AND deleted_at IS NULL ORDER BY until DESC LIMIT 100', [account.name]) };
+      return { offers: await db.q('SELECT id,title,item_type,item_condition,condition_notes,price::float,original_price::float,left_count,until FROM offers WHERE shop=$1 AND deleted_at IS NULL ORDER BY until DESC LIMIT 100', [account.name]) };
     },
     deleteMyOffer: async (b, ip, req) => {
       const account = await session(req, 'shop');
@@ -477,20 +477,23 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
       const expiresAt=endOfLocalDay(new Date(),timeZone);
       const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
       const code=Array.from({length:8},()=>chars[randomInt(chars.length)]).join('');
-      const [row]=await db.q(`WITH taken AS (UPDATE offers SET left_count=left_count-1 WHERE id=$1 AND left_count>0 AND until>now() AND deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM claims WHERE claims.offer=offers.id AND claims.customer_id=$3) RETURNING id)
+      const [row]=await db.q(`WITH taken AS (UPDATE offers SET left_count=left_count-1 WHERE id=$1 AND country='XK' AND left_count>0 AND until>now() AND deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM claims WHERE claims.offer=offers.id AND claims.customer_id=$3) RETURNING id)
         INSERT INTO claims (code,offer,customer_id,expires_at,time_zone) SELECT $2,id,$3,$4,$5 FROM taken RETURNING code`,[offerId,code,account.customer_id,expiresAt,timeZone]);
       if(!row) throw 409; return row;
     },
     publish: async (b, ip, req) => {
       const account=await session(req,'shop');
+      if(account.country!=='XK') throw 403;
       await limit('publish-shop:' + account.shop_id, 20, 600);
-      const itemType=['food','clothing','retail'].includes(b.itemType)?b.itemType:'food';
-      const itemCondition=['new','good','used','defective'].includes(b.itemCondition)?b.itemCondition:'good';
+      if (b.itemType !== undefined && !['food','clothing','retail'].includes(b.itemType)) throw 400;
+      if (b.itemCondition !== undefined && !['new','good','used','defective'].includes(b.itemCondition)) throw 400;
+      const itemType=b.itemType??'food';
+      const itemCondition=b.itemCondition??'good';
       const conditionNotes=itemType==='food'?'':text(b.conditionNotes,300);
       const allergens=itemType==='food'?text(b.allergens,100):'';
       const v=[account.name,'XK',account.city,account.address,text(b.title,60),text(b.about,200),allergens];
       const price=Number(b.price),originalPrice=Number(b.originalPrice),n=Number(b.count),minutes=Number(b.minutes);
-      if(v.includes(null)||(itemType!=='food'&&!conditionNotes)||b.price===''||b.originalPrice===''||!Number.isFinite(price)||!Number.isFinite(originalPrice)||!(price>=0&&price<1000000)||!(originalPrice>price&&originalPrice<1000000)||!Number.isInteger(n)||n<1||n>50||!Number.isInteger(minutes)||minutes<5||minutes>1440) throw 400;
+      if(v.includes(null)||(itemType!=='food'&&itemCondition==='defective'&&!conditionNotes)||b.price===''||b.originalPrice===''||!Number.isFinite(price)||!Number.isFinite(originalPrice)||!(price>=0&&price<1000000)||!(originalPrice>price&&originalPrice<1000000)||!Number.isInteger(n)||n<1||n>50||!Number.isInteger(minutes)||minutes<5||minutes>1440) throw 400;
       if (b.photo && (typeof b.photo!=='string' || b.photo.length>540000 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(b.photo))) throw 415;
       const photo=b.photo?Buffer.from(b.photo,'base64'):null;
       if(photo&&(photo.length>400000||photo.subarray(0,3).toString('hex')!=='ffd8ff')) throw 415;
@@ -542,7 +545,7 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
       if(req.method==='GET'&&action==='photo'){
         await limit('api-photo:' + ip, 90, 60);
         const id=Number(url.searchParams.get('id'));if(!Number.isSafeInteger(id)||id<1)throw 400;
-        const [row]=await db.q('SELECT photo FROM offers WHERE id=$1 AND until>now() AND deleted_at IS NULL',[id]);if(!row?.photo)throw 404;
+        const [row]=await db.q('SELECT photo FROM offers WHERE id=$1 AND country=$2 AND until>now() AND deleted_at IS NULL',[id,'XK']);if(!row?.photo)throw 404;
         res.writeHead(200,{'content-type':'image/jpeg','cache-control':'public,max-age=300','x-content-type-options':'nosniff'});return res.end(Buffer.from(row.photo));
       }
       if(req.method!=='POST'||!Object.hasOwn(routes,action)||req.headers['content-type']!=='application/json') throw 404;
