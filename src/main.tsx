@@ -81,7 +81,7 @@ function Customer({ account, onLogin }: { account: CustomerAccount | null; onLog
   const logout=async()=>{wait(true);try{await api('logout',{});onLogin(null);say('Logged out.')}catch(e){say((e as Error).message)}finally{wait(false)}};
   if(account)return <div><h3>Hello, {account.name}</h3><p className="fine">Your reservations are saved to your Resqo account.</p><button type="button" onClick={logout} disabled={busy}>Log out</button><p role="status">{msg}</p></div>;
   return <>
-    <div className="filters"><button type="button" onClick={()=>switchMode('register')}>Create account</button><button type="button" onClick={()=>switchMode('login')}>Log in</button></div>
+    <div className="auth-switch"><button type="button" className={mode==='register'?'selected':''} onClick={()=>switchMode('register')}>Create account</button><button type="button" className={mode==='login'?'selected':''} onClick={()=>switchMode('login')}>Log in</button></div>
     <form onSubmit={run}>
       <h3>{mode==='register'?'Create your customer account':mode==='verify'?'Verify your email':mode==='login'?'Customer login':mode==='forgot'?'Forgot your password?':'Reset your password'}</h3>
       <label>Email address<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required maxLength={254} autoComplete="email" placeholder="you@example.com" readOnly={mode==='verify'}/></label>
@@ -182,7 +182,7 @@ function App() {
     <nav><b>Resqo</b>{customer && <span className="fine">Hello, {customer.name}</span>}<a href="#food">Find food</a><a href="#account">My account</a><a href="#shop">For shops</a><a href="#admin">Admin</a></nav>
     <header><canvas ref={canvas} aria-hidden="true" /><h1>Good food.<br />Second chance.</h1><p>Reserve today’s unsold food from shops near you, before it gets thrown away.</p><a className="cta" href="#food">See what’s left</a></header>
     <section className="steps reveal">{[['Shops list', 'A bakery posts what did not sell.'], ['You reserve', 'Take a portion and get a pickup code.'], ['Nothing wasted', 'Show the code, pay at the counter.']].map(([t, d], i) => <div key={t}><i>{i + 1}</i><h3>{t}</h3><p>{d}</p></div>)}</section>
-    <section id="account" className="reveal"><h2>Your account</h2><Customer account={customer} onLogin={async account=>{setCustomer(account);if(account)await refreshReservations();else setReservations([]);}} /></section>
+    <section id="account" className="reveal access-section customer-access"><h2>Your account</h2><p className="access-intro">Reserve food and keep track of your pickups.</p><div className="access-panel"><span className="access-kicker">CUSTOMER</span><Customer account={customer} onLogin={async account=>{setCustomer(account);if(account)await refreshReservations();else setReservations([]);}} /></div></section>
     <section id="food" className="reveal">
       {customer && <div className="reservations" aria-live="polite"><h2>Your reservations</h2>{reservations.length===0&&<p className="fine">You have no reservations yet.</p>}
         {reservations.map((r, i) => <article key={r.code}><h3>{r.title}</h3><p>{r.shop} · {r.address}, {r.city}</p><p><b>Pickup code: <span>{r.code}</span></b></p><p className="fine">{r.collected?'Collected':`Pickup closes at ${new Date(r.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`}</p></article>)}
@@ -195,7 +195,7 @@ function App() {
         <div id="available-listings" className="grid">{shown.map(l => <Card key={l.id} l={l} customer={!!customer} onReserved={refreshReservations} />)}</div>{!shown.length && <p>Nothing listed here right now.</p>}
       </>}
     </section>
-    <section id="shop" className="reveal"><h2>For shops</h2><Shop /></section><section id="admin" className="reveal"><h2>Administration</h2><Admin /></section>
+    <section id="shop" className="reveal access-section shop-access"><h2>For shops</h2><p className="access-intro">Manage your shop listings and customer pickups.</p><div className="access-panel"><span className="access-kicker">SHOP PORTAL</span><Shop /></div></section><section id="admin" className="reveal access-section admin-access"><h2>Administration</h2><p className="access-intro">Restricted area for Resqo administrators.</p><div className="access-panel"><span className="access-kicker">ADMIN PORTAL</span><Admin /></div></section>
     <footer><p>Own a business? Email <a href="mailto:hoxhawebs@gmail.com">hoxhawebs@gmail.com</a> to request a shop account.</p><small>© Resqo — Created by Olti Hoxha.</small><br/><small>City data from <a href="https://www.geonames.org">GeoNames</a>, CC BY 4.0.</small></footer></>;
 }
 createRoot(document.getElementById('root')!).render(<App />);
