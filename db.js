@@ -87,6 +87,17 @@ export async function openDb(url = process.env.DATABASE_URL, dir = 'data') {
     `ALTER TABLE customer_accounts ALTER COLUMN full_name DROP NOT NULL`,
     `ALTER TABLE customer_accounts ADD COLUMN IF NOT EXISTS email text`,
     `CREATE UNIQUE INDEX IF NOT EXISTS customer_accounts_email_lower_idx ON customer_accounts (lower(email)) WHERE email IS NOT NULL`,
+    `CREATE TABLE IF NOT EXISTS pending_customer_registrations (
+      email text PRIMARY KEY,
+      full_name text NOT NULL,
+      password_hash text NOT NULL,
+      password_fingerprint text NOT NULL,
+      code_hash text NOT NULL,
+      expires_at timestamptz NOT NULL,
+      last_sent_at timestamptz NOT NULL,
+      attempts int NOT NULL DEFAULT 0,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )`,
     `CREATE TABLE IF NOT EXISTS customer_password_resets (
       email text PRIMARY KEY,
       code_hash text NOT NULL,
