@@ -8,7 +8,7 @@ test('publishing and administration require authenticated accounts', async () =>
   const adminPassword = 'a'.repeat(32);
   const shopPassword = 's'.repeat(16);
   const db = await openDb('', null);
-  const app = createServer(createHandler(db, { adminPassword, customerPasswordSecret: 'c'.repeat(64) })).listen(0);
+  let emailPayload;\n  const fetchFn = async (_url, options) => { emailPayload = JSON.parse(options.body); return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }); };\n  const app = createServer(createHandler(db, { adminPassword, customerPasswordSecret: 'c'.repeat(64), resendApiKey: 're_test', resendFromEmail: 'Resqo <onboarding@resend.dev>', fetchFn })).listen(0);
   await new Promise(resolve => app.once('listening', resolve));
   const base = 'http://127.0.0.1:' + app.address().port + '/api/';
   const post = (action, body, cookie) => fetch(base + action, {
@@ -39,7 +39,7 @@ test('publishing and administration require authenticated accounts', async () =>
     const customerReservations = await post('customerReservations', {}, customerCookie);
     assert.equal(customerReservations.status, 200);
     assert.equal((await customerReservations.json()).reservations.length, 1);
-    const duplicatePassword = await post('registerCustomer', { fullName: 'Another Customer', password: customerPassword });
+    const duplicatePassword = await post('registerCustomer', { email: 'another@example.com', password: customerPassword, confirmPassword: customerPassword });
     assert.equal(duplicatePassword.status, 422);
     const wrongCaseLogin = await post('login', { role: 'customer', fullName: 'Test Customer', password: 'customerpass123!' });
     assert.equal(wrongCaseLogin.status, 401);
