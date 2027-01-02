@@ -268,6 +268,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
     },
         customerReservations: async (b, ip, req) => {
       const account = await session(req, 'customer');
+      await limit('customer-reservations:' + account.customer_id, 60, 600);
       return { reservations: await db.q(`SELECT c.code, c.collected, o.id, o.shop, o.title, o.address, o.city, o.until FROM claims c JOIN offers o ON o.id=c.offer WHERE c.customer_id=$1 ORDER BY c.created_at DESC LIMIT 200`, [account.customer_id]) };
     },
     reserve: async (b, ip, req) => {
@@ -294,9 +295,10 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       return {};
     },
     describe: async (b, ip, req) => {
-      await session(req,'shop'); if(!key) throw 503;
+      const account=await session(req,'shop'); if(!key) throw 503;
+      await limit('ai-shop:' + account.shop_id, 20, 600);
       if(!text(b.title,60)) throw 400;
-      await limit('ai'+ip,20);
+      await limit('ai-ip:' + ip,20,600);
       const r=await fetchFn(`https://generativelanguage.googleapis.com/v1beta/models/${process.env.GEMINI_MODEL||'gemini-3.1-flash-lite'}:generateContent`,{
         method:'POST',signal:AbortSignal.timeout(9000),headers:{'content-type':'application/json','x-goog-api-key':key},
         body:JSON.stringify({contents:[{parts:[{text:`Write one warm sentence, under 25 words, selling surplus food named ${JSON.stringify(b.title)}. No ingredients, allergens or health claims.` }]}]})}).catch(()=>null);
