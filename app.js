@@ -242,14 +242,15 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       const account = await session(req, 'shop');
       await limit('shop-delete-listing:' + account.shop_id, 30, 600);
       const id = Number(b.id);
-      if (!Number.isInteger(id) || id < 1) throw 400;
-      const [owned] = await db.q('SELECT id FROM offers WHERE id=$1 AND shop=$2', [id, account.name]);
-      if (!owned) throw 404;
-      await db.q('DELETE FROM claims WHERE offer=$1', [id]);
-      await db.q('DELETE FROM offers WHERE id=$1 AND shop=$2', [id, account.name]);
+      if (!Number.isSafeInteger(id) || id < 1) throw 400;
+      const [deleted] = await db.q(`WITH target AS MATERIALIZED (SELECT id FROM offers WHERE id=$1 AND shop=$2 FOR UPDATE),
+        removed_claims AS (DELETE FROM claims WHERE offer IN (SELECT id FROM target)),
+        removed_offer AS (DELETE FROM offers WHERE id IN (SELECT id FROM target) AND (SELECT count(*) FROM removed_claims)>=0 RETURNING id)
+        SELECT id FROM removed_offer`, [id, account.name]);
+      if (!deleted) throw 404;
       return {};
     },
-    adminOffers: async (b, ip, req) => {
+        adminOffers: async (b, ip, req) => {
       await session(req,'admin');
       await limit('admin-list-offers:' + ip, 60, 600);
       return { offers: await db.q('SELECT id,shop,country,city,address,title,price::float,left_count,until FROM offers WHERE until>now() ORDER BY until DESC LIMIT 500') };
@@ -258,12 +259,14 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       await session(req,'admin');
       await limit('admin-delete-listing:' + ip, 30, 600);
       const id=Number(b.id); if(!Number.isSafeInteger(id)||id<1) throw 400;
-      await db.q('DELETE FROM claims WHERE offer=$1',[id]);
-      const rows=await db.q('DELETE FROM offers WHERE id=$1 RETURNING id',[id]);
-      if(!rows.length) throw 404;
+      const [deleted]=await db.q(`WITH target AS MATERIALIZED (SELECT id FROM offers WHERE id=$1 FOR UPDATE),
+        removed_claims AS (DELETE FROM claims WHERE offer IN (SELECT id FROM target)),
+        removed_offer AS (DELETE FROM offers WHERE id IN (SELECT id FROM target) AND (SELECT count(*) FROM removed_claims)>=0 RETURNING id)
+        SELECT id FROM removed_offer`,[id]);
+      if(!deleted) throw 404;
       return {};
     },
-    customerReservations: async (b, ip, req) => {
+        customerReservations: async (b, ip, req) => {
       const account = await session(req, 'customer');
       return { reservations: await db.q(`SELECT c.code, c.collected, o.id, o.shop, o.title, o.address, o.city, o.until FROM claims c JOIN offers o ON o.id=c.offer WHERE c.customer_id=$1 ORDER BY c.created_at DESC`, [account.customer_id]) };
     },
