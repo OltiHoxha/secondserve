@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { countries } from 'countries-list';
 
 const hash = s => createHash('sha256').update(String(s ?? '')).digest();
@@ -28,12 +28,37 @@ export function createHandler(db, { password, key, fetchFn = fetch }) {
   }
   const routes = {
     reserve: async (b, ip) => {
-      await limit('r' + ip, 5);
-      // One statement, so two people can never get the same last portion.
-      const [row] = await db.q(`WITH taken AS (UPDATE offers SET left_count = left_count - 1 WHERE id=$1 AND left_count > 0 AND until > now() RETURNING id)
-        INSERT INTO claims (code, offer) SELECT $2, id FROM taken RETURNING code`, [b.id | 0, randomBytes(4).toString('hex').toUpperCase()]);
-      if (!row) throw 409;
-      return row;
+  await limit('r' + ip, 5);
+
+  // Generate a secure, easy-to-read 8-character pickup code.
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+  const code = Array.from(
+    { length: 8 },
+    () => chars[randomInt(chars.length)]
+  ).join('');
+
+  // Atomically reserve one portion and create the pickup code.
+  const [row] = await db.q(
+    `WITH taken AS (
+      UPDATE offers
+      SET left_count = left_count - 1
+      WHERE id = $1
+        AND left_count > 0
+        AND until > now()
+      RETURNING id
+    )
+    INSERT INTO claims (code, offer)
+    SELECT $2, id FROM taken
+    RETURNING code`,
+    [b.id | 0, code]
+  );
+
+  if (!row) throw 409;
+
+  return row;
+}
+
     },
     publish: async (b, ip) => {
             const account = await shop(b, ip);
@@ -58,11 +83,33 @@ export function createHandler(db, { password, key, fetchFn = fetch }) {
       if (!r?.ok) throw 502;
       return { about: (await r.json()).candidates[0].content.parts.map(p => p.text ?? '').join('').trim().slice(0, 200) };
     },
-    collect: async (b, ip) => {
-        const account = await shop(b, ip);
-      if (!(await db.q('UPDATE claims SET collected=true WHERE code=$1 AND NOT collected AND ($2::text IS NULL OR offer IN (SELECT id FROM offers WHERE shop=$2)) RETURNING code', [String(b.code ?? '').trim().toUpperCase(), account]))[0]) throw 404;
-      return {};
-    }
+   collect: async (b, ip) => {
+  const account = await shop(b, ip);
+
+  // Block repeated failed pickup-code attempts.
+  const attemptKey = 'badcode' + ip;
+
+  if (await count(attemptKey) >= 10) throw 429;
+
+  const [row] = await db.q(
+    `UPDATE claims
+     SET collected = true
+     WHERE code = $1
+       AND NOT collected
+       AND offer IN (
+         SELECT id FROM offers WHERE shop = $2
+       )
+     RETURNING code`,
+    [String(b.code ?? '').trim().toUpperCase(), account]
+  );
+
+  if (!row) {
+    await hit(attemptKey);
+    throw 404;
+  }
+
+  return {};
+}
   };
   return async function handler(req, res) {
     const send = (status, data) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(data)); };
