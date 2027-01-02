@@ -548,19 +548,15 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
       const [picked]=await db.q(`UPDATE claims SET collected=true WHERE code=$1 AND NOT collected
         AND expires_at>now() AND offer IN (SELECT id FROM offers WHERE shop=$2) RETURNING code,offer`,[code,account.name]);
       if(!picked) throw 404;
-      const [cleanup]=await db.q(`WITH counted AS (
-          UPDATE offers SET collected_count=collected_count+1 WHERE id=$1
-          RETURNING id,total_count,collected_count,left_count
-        ), removed_claims AS (
-          DELETE FROM claims WHERE offer IN (
-            SELECT id FROM counted WHERE total_count>0 AND collected_count>=total_count AND left_count=0
-          ) RETURNING offer
-        ), removed_offer AS (
-          DELETE FROM offers WHERE id IN (SELECT offer FROM removed_claims) RETURNING id
-        )
-        SELECT (SELECT count(*) FROM removed_offer)::int AS listing_removed`,[picked.offer]);
+      const [counted]=await db.q('UPDATE offers SET collected_count=collected_count+1 WHERE id=$1 RETURNING total_count,collected_count,left_count',[picked.offer]);
+      let listingRemoved=false;
+      if(counted && counted.total_count>0 && counted.collected_count>=counted.total_count && counted.left_count===0){
+        await db.q('DELETE FROM claims WHERE offer=$1',[picked.offer]);
+        const [removed]=await db.q('DELETE FROM offers WHERE id=$1 AND total_count>0 AND collected_count>=total_count AND left_count=0 AND NOT EXISTS (SELECT 1 FROM claims WHERE claims.offer=offers.id) RETURNING id',[picked.offer]);
+        listingRemoved=!!removed;
+      }
       await db.q("UPDATE platform_stats SET value=value+1 WHERE key='rescued_meals'");
-      return { listingRemoved: cleanup?.listing_removed > 0 };
+      return { listingRemoved };
     }
   };
   return async function handler(req,res) {
