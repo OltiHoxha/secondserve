@@ -6,7 +6,7 @@ import './style.css';
 
 type Listing = { id: number; shop: string; country: string; city: string; address: string; has_photo: boolean; title: string; about: string; allergens: string; price: number; left_count: number; until: string };
 type SavedReservation = { id: number; code: string; shop: string; title: string; address: string; city: string; until: string; collected: boolean };
-type CustomerAccount = { email: string };
+type CustomerAccount = { email: string; name: string };
 
 const ERRORS: Record<number, string> = { 401: 'Incorrect login details or your session has expired.', 402: 'Your subscription has ended.', 404: 'Code not found or already used.', 413: 'That photo is too big.', 415: 'That photo could not be used.', 409: 'That email is already registered or the listing is gone.', 422: 'Choose a password different from your current password and one not used by another customer.', 429: 'Too many requests. Please wait before trying again.', 503: 'This is not set up yet. Check the server settings.' };
 async function api(action: string, body: object) {
@@ -58,14 +58,14 @@ function PasswordField({ label, value, onChange, autoComplete, placeholder }: { 
 
 function Customer({ account, onLogin }: { account: CustomerAccount | null; onLogin: (account: CustomerAccount | null) => void }) {
   const [mode,setMode]=useState<'login'|'register'|'forgot'|'reset'>('register');
-  const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[confirmPassword,setConfirmPassword]=useState('');
+  const [email,setEmail]=useState(''),[name,setName]=useState(''),[password,setPassword]=useState(''),[confirmPassword,setConfirmPassword]=useState('');
   const [code,setCode]=useState(''),[msg,say]=useState(''),[busy,wait]=useState(false),[cooldown,setCooldown]=useState(0);
   useEffect(()=>{if(cooldown<=0)return;const timer=setTimeout(()=>setCooldown(v=>Math.max(0,v-1)),1000);return()=>clearTimeout(timer);},[cooldown]);
   const switchMode=(next:typeof mode)=>{setMode(next);say('');setPassword('');setConfirmPassword('');setCode('');};
   const run=async(e:FormEvent)=>{e.preventDefault();wait(true);say('');try{
     if(mode==='register'){
       if(password!==confirmPassword)throw new Error('Your passwords do not match.');
-      const result=await api('registerCustomer',{email,password,confirmPassword});onLogin(result.customer);setPassword('');setConfirmPassword('');say('Account created. You are now logged in.');
+      const result=await api('registerCustomer',{name,email,password,confirmPassword});onLogin(result.customer);setPassword('');setConfirmPassword('');say('Account created. You are now logged in.');
     }else if(mode==='login'){
       const result=await api('login',{role:'customer',email,password});onLogin(result.customer);setPassword('');say('Welcome back.');
     }else if(mode==='forgot'){
@@ -77,13 +77,13 @@ function Customer({ account, onLogin }: { account: CustomerAccount | null; onLog
   }catch(err){say((err as Error).message)}finally{wait(false)}};
   const resend=async()=>{if(cooldown>0||busy)return;wait(true);say('');try{await api('requestPasswordReset',{email});setCooldown(30);say('A new code has been requested. Check your inbox.');}catch(err){say((err as Error).message);if((err as any).status===429)setCooldown(30)}finally{wait(false)}};
   const logout=async()=>{wait(true);try{await api('logout',{});onLogin(null);say('Logged out.')}catch(e){say((e as Error).message)}finally{wait(false)}};
-  if(account)return <div><h3>Welcome, {account.email}</h3><p className="fine">Your reservations are saved to your Resqo account.</p><button type="button" onClick={logout} disabled={busy}>Log out</button><p role="status">{msg}</p></div>;
+  if(account)return <div><h3>Hello, {account.name}</h3><p className="fine">Your reservations are saved to your Resqo account.</p><button type="button" onClick={logout} disabled={busy}>Log out</button><p role="status">{msg}</p></div>;
   return <>
     <div className="filters"><button type="button" onClick={()=>switchMode('register')}>Create account</button><button type="button" onClick={()=>switchMode('login')}>Log in</button></div>
     <form onSubmit={run}>
       <h3>{mode==='register'?'Create your customer account':mode==='login'?'Customer login':mode==='forgot'?'Forgot your password?':'Reset your password'}</h3>
       <label>Email address<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required maxLength={254} autoComplete="email" placeholder="you@example.com"/></label>
-      {mode==='register'&&<><PasswordField label="Password" value={password} onChange={setPassword} autoComplete="new-password" placeholder="At least 8 characters"/><PasswordField label="Confirm password" value={confirmPassword} onChange={setConfirmPassword} autoComplete="new-password" placeholder="Enter your password again"/></>}
+      {mode==='register'&&<><label>Your name<input value={name} onChange={e=>setName(e.target.value)} required maxLength={80} autoComplete="name" placeholder="Your full name"/></label><PasswordField label="Password" value={password} onChange={setPassword} autoComplete="new-password" placeholder="At least 8 characters"/><PasswordField label="Confirm password" value={confirmPassword} onChange={setConfirmPassword} autoComplete="new-password" placeholder="Enter your password again"/></>}
       {mode==='login'&&<PasswordField label="Password" value={password} onChange={setPassword} autoComplete="current-password" placeholder="Enter your password"/>}
       {mode==='forgot'&&<p className="fine">We'll email you a six-digit code. It expires after 3 minutes.</p>}
       {mode==='reset'&&<><label>Six-digit verification code<input value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,6))} inputMode="numeric" pattern="[0-9]{6}" minLength={6} maxLength={6} required autoComplete="one-time-code" placeholder="000000"/></label><PasswordField label="New password" value={password} onChange={setPassword} autoComplete="new-password" placeholder="At least 8 characters"/><PasswordField label="Confirm new password" value={confirmPassword} onChange={setConfirmPassword} autoComplete="new-password" placeholder="Enter your new password again"/><p className="fine">Your new password must be different from your previous password. The code expires in 3 minutes.</p><button type="button" className="secondary-action" onClick={resend} disabled={busy||cooldown>0}>{cooldown>0?'Resend code in '+cooldown+'s':'Resend verification code'}</button></>}
