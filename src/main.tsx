@@ -51,9 +51,9 @@ function Card({ l, customer, onReserved }: { l: Listing; customer: boolean; onRe
     {msg && <p role="status"><b>{msg}</b></p>}</article>;
 }
 
-function PasswordField({ label, value, onChange, autoComplete, placeholder }: { label: string; value: string; onChange: (v: string) => void; autoComplete: string; placeholder?: string }) {
+function PasswordField({ label, value, onChange, autoComplete, placeholder, minLength = 8 }: { label: string; value: string; onChange: (v: string) => void; autoComplete: string; placeholder?: string; minLength?: number }) {
   const [visible,setVisible]=useState(false);
-  return <label>{label}<span className="password-wrap"><input type={visible?'text':'password'} value={value} onChange={e=>onChange(e.target.value)} required minLength={8} maxLength={200} autoComplete={autoComplete} placeholder={placeholder}/><button className="password-eye" type="button" onClick={()=>setVisible(v=>!v)} aria-label={visible?'Hide password':'Show password'} title={visible?'Hide password':'Show password'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>{visible&&<path d="m4 4 16 16"/>}</svg></button></span></label>;
+  return <label>{label}<span className="password-wrap"><input type={visible?'text':'password'} value={value} onChange={e=>onChange(e.target.value)} required minLength={minLength} maxLength={200} autoComplete={autoComplete} placeholder={placeholder}/><button className="password-eye" type="button" onClick={()=>setVisible(v=>!v)} aria-label={visible?'Hide password':'Show password'} title={visible?'Hide password':'Show password'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>{visible&&<path d="m4 4 16 16"/>}</svg></button></span></label>;
 }
 
 function Customer({ account, onLogin }: { account: CustomerAccount | null; onLogin: (account: CustomerAccount | null) => void }) {
@@ -109,7 +109,7 @@ function Shop() {
   const publish=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('publish',f);await refreshOffers();set({title:'',about:'',allergens:'',price:'',count:'',minutes:'',photo:''});(e.target as HTMLFormElement).reset();window.dispatchEvent(new Event('offers'));return 'Your food is live.';})};
   const collect=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('collect',{code:pickupCode});setPickupCode('');return 'Collected. One meal saved.';})};
   const logout=()=>run(async()=>{await api('logout',{});setAccount(null);setMyOffers([]);return 'Logged out.';});
-  if(!account)return <form onSubmit={login}><h3>Shop login</h3><label>Shop name<input value={name} onChange={e=>setName(e.target.value)} required autoComplete="username"/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required autoComplete="current-password"/></label><button disabled={busy}>Log in</button><p role="status">{msg}</p><p className="fine">Shop accounts are created by the Resqo administrator.</p></form>;
+  if(!account)return <form onSubmit={login}><h3>Shop login</h3><label>Shop name<input value={name} onChange={e=>setName(e.target.value)} required autoComplete="username"/></label><PasswordField label="Password" value={password} onChange={setPassword} autoComplete="current-password" placeholder="Enter your shop password" minLength={12}/><button disabled={busy}>Log in</button><p role="status">{msg}</p><p className="fine">Shop accounts are created by the Resqo administrator.</p></form>;
   return <>
     <div><h3>{account.name}</h3><p className="fine">{account.address}, {account.city}, {new Intl.DisplayNames(['en'],{type:'region'}).of(account.country)}</p><button type="button" onClick={logout}>Log out</button></div>
     <form onSubmit={publish}><h3>Publish surplus food</h3>
@@ -142,11 +142,11 @@ function Admin() {
   const login=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('login',{role:'admin',password});setRole(true);setPassword('');await refresh();return 'Admin access granted.';})};
   const create=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('createShop',form);setForm({name:'',password:'',country:'XK',city:'Pristina',address:''});(e.target as HTMLFormElement).reset();await refresh();return 'Shop account created.';})};
   const logout=()=>run(async()=>{await api('logout',{});setRole(false);return 'Logged out.';});
-  if(!role)return <form onSubmit={login}><h3>Administrator login</h3><label>Admin password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required autoComplete="current-password"/></label><button disabled={busy}>Admin login</button><p role="status">{msg}</p></form>;
+  if(!role)return <form onSubmit={login}><h3>Administrator login</h3><PasswordField label="Admin password" value={password} onChange={setPassword} autoComplete="current-password" placeholder="Enter your admin password" minLength={16}/><button disabled={busy}>Admin login</button><p role="status">{msg}</p></form>;
   return <div className="admin-panel"><h3>Resqo administration</h3><button type="button" onClick={logout}>Log out</button>
     <form onSubmit={create}><h3>Create a shop account</h3>
       <label>Shop name<input value={form.name} onChange={e=>setForm(x=>({...x,name:e.target.value}))} required maxLength={60}/></label>
-      <label>Shop password (at least 12 characters)<input type="password" value={form.password} onChange={e=>setForm(x=>({...x,password:e.target.value}))} required minLength={12}/></label>
+      <PasswordField label="Shop password (at least 12 characters)" value={form.password} onChange={password=>setForm(x=>({...x,password}))} autoComplete="new-password" placeholder="At least 12 characters" minLength={12}/>
       <Dropdown label="Country" options={places.countries} value={form.country} onChange={country=>setForm(x=>({...x,country,city:''}))}/>
       <Dropdown label="City" options={places.cities} value={form.city} custom disabled={!form.country} onChange={city=>setForm(x=>({...x,city}))}/>
       <label>Full address<input value={form.address} onChange={e=>setForm(x=>({...x,address:e.target.value}))} required maxLength={120}/></label>
