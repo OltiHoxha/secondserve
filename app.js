@@ -7,7 +7,7 @@ const text = (v, max) => typeof v === 'string' && v.trim() && v.trim().length <=
 const cookieName = 'resqo_session';
 const sessionDays = 7;
 
-export function createHandler(db, { adminPassword, key, fetchFn = fetch }) {
+export function createHandler(db, { adminPassword, customerPasswordSecret, key, fetchFn = fetch }) {
   const count = async (who, seconds = 600) => (await db.q(`SELECT count(*)::int AS n FROM hits WHERE who=$1 AND at > now() - ($2 * interval '1 second')`, [who, seconds]))[0].n;
   const hit = who => db.q('INSERT INTO hits (who) VALUES ($1)', [who]);
   async function limit(who, max) {
@@ -41,7 +41,7 @@ export function createHandler(db, { adminPassword, key, fetchFn = fetch }) {
     const actual = await scrypt(String(password), salt, 64);
     return timingSafeEqual(actual, Buffer.from(expected, 'hex'));
   }
-  const customerPasswordFingerprint = password => createHmac('sha256', String(adminPassword || '')).update(password).digest('hex');
+  const customerPasswordFingerprint = password => createHmac('sha256', customerPasswordSecret).update(password).digest('hex');
   const passwordHash = async password => {
     const salt = randomBytes(16).toString('hex');
     return salt + ':' + (await scrypt(password, salt, 64)).toString('hex');
@@ -73,7 +73,7 @@ export function createHandler(db, { adminPassword, key, fetchFn = fetch }) {
     },
     registerCustomer: async (b, ip, req, res) => {
       await limit('customer-register' + ip, 5);
-      if (!adminPassword || adminPassword.length < 16) throw 503;
+      if (!customerPasswordSecret || customerPasswordSecret.length < 32) throw 503;
       const fullName = text(b.fullName, 100);
       if (!fullName || fullName.split(/\s+/).length < 2 || typeof b.password !== 'string' || b.password.length < 8 || b.password.length > 200) throw 400;
       const fingerprint = customerPasswordFingerprint(b.password);
