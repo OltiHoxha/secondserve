@@ -56,13 +56,14 @@ function Shop() {
   const [account,setAccount]=useState<{name:string;country:string;city:string;address:string}|null>(null);
   const [name,setName]=useState(''),[password,setPassword]=useState(''),[pickupCode,setPickupCode]=useState('');
   const [f,set]=useState({title:'',about:'',allergens:'',price:'',count:'',minutes:'',photo:''});
-  const [msg,say]=useState(''),[busy,wait]=useState(false);
-  useEffect(()=>{api('me',{}).then(r=>{if(r.role==='shop')setAccount(r.shop)}).catch(()=>{});},[]);
+  const [msg,say]=useState(''),[busy,wait]=useState(false),[myOffers,setMyOffers]=useState<any[]>([]);
+  const refreshOffers=async()=>{const result=await api('myOffers',{});setMyOffers(result.offers);};
+  useEffect(()=>{api('me',{}).then(async r=>{if(r.role==='shop'){setAccount(r.shop);await refreshOffers();}}).catch(()=>{});},[]);
   const run=async(fn:()=>Promise<string>)=>{wait(true);try{say(await fn())}catch(e){say((e as Error).message)}finally{wait(false)}};
-  const login=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('login',{role:'shop',name,password});const me=await api('me',{});setAccount(me.shop);setPassword('');return 'Welcome, '+me.shop.name+'.';})};
-  const publish=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('publish',f);set({title:'',about:'',allergens:'',price:'',count:'',minutes:'',photo:''});(e.target as HTMLFormElement).reset();window.dispatchEvent(new Event('offers'));return 'Your food is live.';})};
+  const login=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('login',{role:'shop',name,password});const me=await api('me',{});setAccount(me.shop);await refreshOffers();setPassword('');return 'Welcome, '+me.shop.name+'.';})};
+  const publish=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('publish',f);await refreshOffers();set({title:'',about:'',allergens:'',price:'',count:'',minutes:'',photo:''});(e.target as HTMLFormElement).reset();window.dispatchEvent(new Event('offers'));return 'Your food is live.';})};
   const collect=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('collect',{code:pickupCode});setPickupCode('');return 'Collected. One meal saved.';})};
-  const logout=()=>run(async()=>{await api('logout',{});setAccount(null);return 'Logged out.';});
+  const logout=()=>run(async()=>{await api('logout',{});setAccount(null);setMyOffers([]);return 'Logged out.';});
   if(!account)return <form onSubmit={login}><h3>Shop login</h3><label>Shop name<input value={name} onChange={e=>setName(e.target.value)} required autoComplete="username"/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required autoComplete="current-password"/></label><button disabled={busy}>Log in</button><p role="status">{msg}</p><p className="fine">Shop accounts are created by the Resqo administrator.</p></form>;
   return <>
     <div><h3>{account.name}</h3><p className="fine">{account.address}, {account.city}, {new Intl.DisplayNames(['en'],{type:'region'}).of(account.country)}</p><button type="button" onClick={logout}>Log out</button></div>
@@ -79,6 +80,7 @@ function Shop() {
       <button type="button" onClick={()=>run(async()=>{const result=await api('describe',f);set(x=>({...x,about:result.about}));return 'Read the draft before publishing.';})}>Write it with AI</button>
       <button disabled={busy}>Publish listing</button>
     </form>
+    <h3>Your active listings</h3>{myOffers.map(o=><article key={o.id}><b>{o.title}</b><p>{o.left_count} portions · €{Number(o.price).toFixed(2)} · ends {new Date(o.until).toLocaleString()}</p><button type='button' onClick={()=>{if(confirm('Delete this listing?'))run(async()=>{await api('deleteMyOffer',{id:o.id});await refreshOffers();window.dispatchEvent(new Event('offers'));return 'Your listing was deleted.';});}}>Delete my listing</button></article>)}{!myOffers.length&&<p className='fine'>You have no active listings.</p>}
     <form onSubmit={collect}><h3>Confirm a pickup</h3><p className="fine">Enter the customer's 8-character pickup code.</p><label>Pickup code<input value={pickupCode} onChange={e=>setPickupCode(e.target.value.toUpperCase())} minLength={8} maxLength={8} required autoComplete="off"/></label><button disabled={busy||pickupCode.length!==8}>Confirm pickup</button></form>
     <p role="status" aria-live="polite">{msg}</p>
   </>;
@@ -159,6 +161,6 @@ function App() {
       </>}
     </section>
     <section id="shop" className="reveal"><h2>For shops</h2><Shop /></section><section id="admin" className="reveal"><h2>Administration</h2><Admin /></section>
-    <footer><p>Own a business? Email <a href="mailto:hoxhawebs@gmail.com">hoxhawebs@gmail.com</a> for the shop password.</p><small>© Resqo — Created by Olti Hoxha.</small><br/><small>City data from <a href="https://www.geonames.org">GeoNames</a>, CC BY 4.0.</small></footer></>;
+    <footer><p>Own a business? Email <a href="mailto:hoxhawebs@gmail.com">hoxhawebs@gmail.com</a> to request a shop account.</p><small>© Resqo — Created by Olti Hoxha.</small><br/><small>City data from <a href="https://www.geonames.org">GeoNames</a>, CC BY 4.0.</small></footer></>;
 }
 createRoot(document.getElementById('root')!).render(<App />);
