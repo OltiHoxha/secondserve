@@ -5,12 +5,10 @@ import { Dropdown, usePlaces } from './Dropdown';
 import './style.css';
 
 type Listing = { id: number; shop: string; country: string; city: string; address: string; has_photo: boolean; title: string; about: string; allergens: string; price: number; left_count: number; until: string };
-type SavedReservation = { id: number; code: string; shop: string; title: string; address: string; until: string; savedAt: number };
-const RESERVATIONS_KEY = 'resqo-reservations';
-function loadReservations(): SavedReservation[] {
-  try { const value = JSON.parse(localStorage.getItem(RESERVATIONS_KEY) || '[]'); return Array.isArray(value) ? value : []; } catch { return []; }
-}
-const ERRORS: Record<number, string> = { 401: 'Incorrect login details or your session has expired.', 402: 'Your subscription has ended.', 404: 'Code not found or already used.', 413: 'That photo is too big.', 415: 'That photo could not be used.', 409: 'That one is gone.', 429: 'Too many requests. Please wait before trying again.', 503: 'This is not set up yet. Check the server settings.' };
+type SavedReservation = { id: number; code: string; shop: string; title: string; address: string; city: string; until: string; collected: boolean };
+type CustomerAccount = { fullName: string };
+
+const ERRORS: Record<number, string> = { 401: 'Incorrect login details or your session has expired.', 402: 'Your subscription has ended.', 404: 'Code not found or already used.', 413: 'That photo is too big.', 415: 'That photo could not be used.', 409: 'That name is already registered or the listing is gone.', 422: 'That password is already used by another customer. Choose a different one.', 429: 'Too many requests. Please wait before trying again.', 503: 'This is not set up yet. Check the server settings.' };
 async function api(action: string, body: object) {
   const res = await fetch('/api/' + action, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
   if (!res) throw new Error('Could not connect. Check your internet connection and try again.');
@@ -34,14 +32,15 @@ async function shrink(file: File) {
   return c.toDataURL('image/jpeg', .72).split(',')[1];
 }
 
-function Card({ l, onReserved }: { l: Listing; onReserved: (reservation: SavedReservation) => void }) {
+function Card({ l, customer, onReserved }: { l: Listing; customer: boolean; onReserved: () => void }) {
   const [msg, set] = useState(''), [busy, wait] = useState(false);
   async function reserve() {
     wait(true);
     try {
+      if (!customer) { set('Create an account or log in before reserving.'); document.getElementById('account')?.scrollIntoView({ behavior: 'smooth' }); return; }
       const { code } = await api('reserve', { id: l.id });
-      onReserved({ id: l.id, code, shop: l.shop, title: l.title, address: `${l.address}, ${l.city}`, until: l.until, savedAt: Date.now() });
-      set('Reservation saved on this device.');
+      await onReserved();
+      set('Reservation saved to your account.');
     } catch (e) { set((e as Error).message); }
     finally { wait(false); }
   }
@@ -50,6 +49,14 @@ function Card({ l, onReserved }: { l: Listing; onReserved: (reservation: SavedRe
     <p className="price">€{l.price.toFixed(2)} <span>{l.left_count} left, ends at {new Date(l.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></p>
     <button onClick={reserve} disabled={busy || !l.left_count}>{l.left_count ? 'Reserve one' : 'All taken'}</button>
     {msg && <p role="status"><b>{msg}</b></p>}</article>;
+}
+
+function Customer({ account, onLogin }: { account: CustomerAccount | null; onLogin: (account: CustomerAccount) => void }) {
+  const [mode,setMode]=useState<'login'|'register'>('register'),[fullName,setFullName]=useState(''),[password,setPassword]=useState(''),[msg,say]=useState(''),[busy,wait]=useState(false);
+  const run=async(e:FormEvent)=>{e.preventDefault();wait(true);say('');try{const result=mode==='register'?await api('registerCustomer',{fullName,password}):await api('login',{role:'customer',fullName,password});onLogin(result.customer);setPassword('');say(mode==='register'?'Account created. You are now logged in.':'Welcome back.');}catch(err){say((err as Error).message)}finally{wait(false)}};
+  const logout=async()=>{wait(true);try{await api('logout',{});onLogin(null as any);say('Logged out.')}catch(e){say((e as Error).message)}finally{wait(false)}};
+  if(account)return <div><h3>Welcome, {account.fullName}</h3><p className="fine">Your reservations are saved to your Resqo account.</p><button type="button" onClick={logout} disabled={busy}>Log out</button><p role="status">{msg}</p></div>;
+  return <><div className="filters"><button type="button" onClick={()=>{setMode('register');say('')}}>Create account</button><button type="button" onClick={()=>{setMode('login');say('')}}>Log in</button></div><form onSubmit={run}><h3>{mode==='register'?'Create your customer account':'Customer login'}</h3><label>Full name<input value={fullName} onChange={e=>setFullName(e.target.value)} required maxLength={100} autoComplete="name"/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required minLength={mode==='register'?8:1} maxLength={200} autoComplete={mode==='register'?'new-password':'current-password'}/></label>{mode==='register'&&<p className="fine">At least 8 characters. Passwords are case-sensitive and must be unique.</p>}<button disabled={busy}>{mode==='register'?'Create account':'Log in'}</button><p role="status">{msg}</p></form></>;
 }
 
 function Shop() {
@@ -115,24 +122,13 @@ function Admin() {
 function App() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [data, set] = useState<{ offers: Listing[]; saved: number }>({ offers: [], saved: 0 });
-  const [reservations, setReservations] = useState<SavedReservation[]>(loadReservations);
+  const [reservations, setReservations] = useState<SavedReservation[]>([]);
+  const [customer, setCustomer] = useState<CustomerAccount | null>(null);
   const [listingsVisible, setListingsVisible] = useState(true);
-  function saveReservation(reservation: SavedReservation) {
-    setReservations(current => {
-      const next = [...current, reservation];
-      try { localStorage.setItem(RESERVATIONS_KEY, JSON.stringify(next)); } catch {}
-      return next;
-    });
-  }
-  function removeReservation(savedAt: number) {
-    setReservations(current => {
-      const next = current.filter(r => r.savedAt !== savedAt);
-      try { localStorage.setItem(RESERVATIONS_KEY, JSON.stringify(next)); } catch {}
-      return next;
-    });
-  }
+  const refreshReservations = async () => { const result = await api('customerReservations', {}); setReservations(result.reservations); };
   const [country, setCountry] = useState(''), [city, setCity] = useState(''), places = usePlaces(country);
   const shown = data.offers.filter(l => (!country || l.country === country) && (!city || l.city === city));
+  useEffect(() => { api('me',{}).then(async r=>{if(r.role==='customer'&&r.customer){setCustomer(r.customer);const saved=await api('customerReservations',{});setReservations(saved.reservations);}}).catch(()=>{}); }, []);
   useEffect(() => {
     const load = () => fetch('/api/offers').then(r => r.ok ? r.json().then(set) : null).catch(() => {});
     load(); const timer = setInterval(() => !document.hidden && load(), 10000), soon = () => setTimeout(load, 300);
@@ -145,19 +141,20 @@ function App() {
     document.querySelectorAll('.reveal').forEach(el => io.observe(el)); return () => io.disconnect();
   }, []);
   return <>
-    <nav><b>Resqo</b><a href="#food">Find food</a><a href="#shop">For shops</a><a href="#admin">Admin</a></nav>
+    <nav><b>Resqo</b><a href="#food">Find food</a><a href="#account">My account</a><a href="#shop">For shops</a><a href="#admin">Admin</a></nav>
     <header><canvas ref={canvas} aria-hidden="true" /><h1>Good food.<br />Second chance.</h1><p>Reserve today’s unsold food from shops near you, before it gets thrown away.</p><a className="cta" href="#food">See what’s left</a></header>
     <section className="steps reveal">{[['Shops list', 'A bakery posts what did not sell.'], ['You reserve', 'Take a portion and get a pickup code.'], ['Nothing wasted', 'Show the code, pay at the counter.']].map(([t, d], i) => <div key={t}><i>{i + 1}</i><h3>{t}</h3><p>{d}</p></div>)}</section>
+    <section id="account" className="reveal"><h2>Your account</h2><Customer account={customer} onLogin={async account=>{setCustomer(account);if(account)await refreshReservations();else setReservations([]);}} /></section>
     <section id="food" className="reveal">
-      {reservations.length > 0 && <div className="reservations" aria-live="polite"><h2>Your reservations</h2><p>Your pickup codes are saved in this browser on this device. They will still be here if you refresh or reopen Resqo. Keep this device and browser data until you collect your food.</p>
-        {reservations.map((r, i) => <article key={`${r.savedAt}-${i}`}><h3>{r.title}</h3><p>{r.shop} · {r.address}</p><p><b>Pickup code: <span>{r.code}</span></b></p><p className="fine">Pickup closes at {new Date(r.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.</p><button type="button" onClick={() => removeReservation(r.savedAt)}>Remove saved code</button></article>)}
+      {customer && <div className="reservations" aria-live="polite"><h2>Your reservations</h2>{reservations.length===0&&<p className="fine">You have no reservations yet.</p>}
+        {reservations.map((r, i) => <article key={r.code}><h3>{r.title}</h3><p>{r.shop} · {r.address}, {r.city}</p><p><b>Pickup code: <span>{r.code}</span></b></p><p className="fine">{r.collected?'Collected':`Pickup closes at ${new Date(r.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`}</p></article>)}
       </div>}
       <h2>Available now</h2><p>Meals rescued so far: {data.saved}</p>
       <button type="button" onClick={() => setListingsVisible(v => !v)} aria-expanded={listingsVisible} aria-controls="available-listings">{listingsVisible ? 'Hide all listings' : `Show all listings (${shown.length})`}</button>
       {listingsVisible && <>
         <div className="filters"><Dropdown label="Country" options={[['', 'All countries'], ...places.countries]} value={country} onChange={v => { setCountry(v); setCity(''); }} />
         <Dropdown label="City" options={[['', 'All cities'], ...places.cities]} value={city} custom disabled={!country} onChange={setCity} /></div>
-        <div id="available-listings" className="grid">{shown.map(l => <Card key={l.id} l={l} onReserved={saveReservation} />)}</div>{!shown.length && <p>Nothing listed here right now.</p>}
+        <div id="available-listings" className="grid">{shown.map(l => <Card key={l.id} l={l} customer={!!customer} onReserved={refreshReservations} />)}</div>{!shown.length && <p>Nothing listed here right now.</p>}
       </>}
     </section>
     <section id="shop" className="reveal"><h2>For shops</h2><Shop /></section><section id="admin" className="reveal"><h2>Administration</h2><Admin /></section>
