@@ -12,10 +12,19 @@ export function createHandler(db, { password, key, fetchFn = fetch }) {
     if (await count(who) >= max) throw 429;
     await hit(who);
   }
-  async function shop(b, ip) {
+   async function shop(b, ip) {
     if (!(password?.length >= 12)) throw 503;
     if (await count('bad' + ip) >= 5) throw 429;
-    if (!timingSafeEqual(hash(b.password), hash(password))) { await hit('bad' + ip); throw 401; }
+    const list = password.includes('|') ? password.split(';') : ['||' + password];
+    for (const entry of list) {
+      const [name, paidUntil, secret] = entry.split('|').map(x => x.trim());
+      if (secret?.length >= 12 && timingSafeEqual(hash(b.password), hash(secret))) {
+        if (paidUntil && !(Date.now() < Date.parse(paidUntil) + 86400000)) throw 402;
+        return name || null;
+      }
+    }
+    await hit('bad' + ip);
+    throw 401;
   }
   const routes = {
     reserve: async (b, ip) => {
