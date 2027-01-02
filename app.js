@@ -301,7 +301,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
         RETURNING c.offer
       ), restored AS (
         UPDATE offers SET left_count=left_count+1 WHERE id IN (SELECT offer FROM removed) RETURNING id
-      ) SELECT (SELECT count(*)::int FROM removed) AS cancelled`,[code,account.customer_id]);
+      ) SELECT (SELECT count(*)::int FROM removed) AS cancelled, (SELECT count(*)::int FROM restored) AS restored`,[code,account.customer_id]);
       if(!result?.cancelled) throw 409;
       return {cancelled:true};
     },
