@@ -148,3 +148,9 @@ footer a{color:#24784f;font-weight:650}
   .nav-links a:hover,.nav-links a:focus-visible{background:#ffffff12}
   nav .fine{display:none}
 }
+
+/* Legal consent and shop access notice */
+.terms-consent{display:flex;align-items:flex-start;gap:10px;margin:4px 0 8px;font-weight:500;line-height:1.5}
+.terms-consent input[type="checkbox"]{flex:0 0 18px;width:18px;height:18px;margin:3px 0 0;accent-color:var(--forest)}
+.terms-consent a,.shop-disclaimer a{color:#24784f;text-decoration:underline;text-underline-offset:3px;font-weight:750}
+.shop-disclaimer{max-width:820px;margin:0 0 22px;padding:16px 18px;border:1px solid #e5c7a5;border-left:4px solid var(--coral);border-radius:14px;background:#fff8ed;color:#5d4938;font-size:.9rem;line-height:1.65}
