@@ -78,6 +78,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
   const routes = {
     login: async (b, ip, req, res) => {
       await limit('login:' + ip, 20, 600);
+      if (!['admin','customer','shop'].includes(b.role)) throw 400;
       if (b.role === 'admin') {
         if (!adminPassword || adminPassword.length < 16) throw 503;
         const supplied = String(b.password ?? '');
