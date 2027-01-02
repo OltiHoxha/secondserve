@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, FormEvent, PointerEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { scene } from './scene';
 import { Dropdown, usePlaces } from './Dropdown';
+import { Legal } from './Legal';
 import './style.css';
 
 type Listing = { id: number; shop: string; country: string; city: string; address: string; has_photo: boolean; title: string; about: string; allergens: string; price: number; left_count: number; until: string };
@@ -139,6 +140,7 @@ function Shop() {
 function Admin() {
   const [role,setRole]=useState(false),[password,setPassword]=useState(''),[msg,say]=useState(''),[busy,wait]=useState(false);
   const [shops,setShops]=useState<any[]>([]),[offers,setOffers]=useState<any[]>([]);
+  const [shopPasswords,setShopPasswords]=useState<Record<number,string>>({});
   const [form,setForm]=useState({name:'',password:'',country:'XK',city:'Pristina',address:''});
   const places=usePlaces(form.country);
   const run=async(fn:()=>Promise<string>)=>{wait(true);try{say(await fn())}catch(e){say((e as Error).message)}finally{wait(false)}};
@@ -157,7 +159,7 @@ function Admin() {
       <label>Full address<input value={form.address} onChange={e=>setForm(x=>({...x,address:e.target.value}))} required maxLength={120}/></label>
       <button disabled={busy}>Create shop</button>
     </form>
-    <h3>Shop accounts</h3>{shops.map(s=><article key={s.id}><b>{s.name}</b><p>{s.address}, {s.city} · {s.active?'Active':'Disabled'}</p><button type="button" disabled={busy} onClick={()=>run(async()=>{await api('setShopActive',{id:s.id,active:!s.active});await refresh();return s.active?'Shop disabled.':'Shop enabled.';})}>{s.active?'Disable':'Enable'} account</button></article>)}
+    <h3>Shop accounts</h3>{shops.map(s=><article key={s.id} className="admin-shop-card"><b>{s.name}</b><p>{s.address}, {s.city} · {s.active?'Active':'Disabled'}</p><button type="button" disabled={busy} onClick={()=>run(async()=>{await api('setShopActive',{id:s.id,active:!s.active});await refresh();return s.active?'Shop disabled.':'Shop enabled.';})}>{s.active?'Disable':'Enable'} account</button><div className="admin-password-reset"><label>Set a new shop password<PasswordField label="New password (12+ characters)" value={shopPasswords[s.id]||''} onChange={value=>setShopPasswords(current=>({...current,[s.id]:value}))} autoComplete="new-password" minLength={12} placeholder="Enter a new password"/></label><button type="button" disabled={busy||(shopPasswords[s.id]||'').length<12} onClick={()=>run(async()=>{await api('setShopPassword',{id:s.id,password:shopPasswords[s.id]});setShopPasswords(current=>({...current,[s.id]:''}));return 'Password changed. All existing shop sessions were signed out.';})}>Change password</button></div></article>)}
     <h3>All listings</h3>{offers.map(o=><article key={o.id}><b>{o.title}</b><p>{o.shop} · {o.address}, {o.city}</p><p className="fine">{o.left_count} portions · {new Date(o.until).toLocaleString()}</p><button type="button" disabled={busy} onClick={()=>{if(confirm('Permanently delete this listing?'))run(async()=>{await api('deleteOffer',{id:o.id});await refresh();window.dispatchEvent(new Event('offers'));return 'Listing deleted.';});}}>Delete listing</button></article>)}
     <p role="status" aria-live="polite">{msg}</p>
   </div>;
@@ -166,9 +168,17 @@ function App() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [data, set] = useState<{ offers: Listing[]; saved: number }>({ offers: [], saved: 0 });
   const [reservations, setReservations] = useState<SavedReservation[]>([]);
+  const [cancelingReservation, setCancelingReservation] = useState('');
   const [customer, setCustomer] = useState<CustomerAccount | null>(null);
   const [listingsVisible, setListingsVisible] = useState(true);
   const refreshReservations = async () => { const result = await api('customerReservations', {}); setReservations(result.reservations); };
+  const cancelReservation = async (code: string) => {
+    if (!confirm('Cancel this reservation and return the portion to the available stock?')) return;
+    setCancelingReservation(code);
+    try { await api('cancelReservation', { code }); await refreshReservations(); window.dispatchEvent(new Event('offers')); }
+    catch (error) { alert((error as Error).message); }
+    finally { setCancelingReservation(''); }
+  };
   const [country, setCountry] = useState(''), [city, setCity] = useState(''), places = usePlaces(country);
   const shown = data.offers.filter(l => (!country || l.country === country) && (!city || l.city === city));
   useEffect(() => { api('me',{}).then(async r=>{if(r.role==='customer'&&r.customer){setCustomer(r.customer);const saved=await api('customerReservations',{});setReservations(saved.reservations);}}).catch(()=>{}); }, []);
@@ -190,7 +200,7 @@ function App() {
     <section id="account" className="reveal access-section customer-access"><h2>Your account</h2><p className="access-intro">Reserve food and keep track of your pickups.</p><div className="access-panel"><span className="access-kicker">CUSTOMER</span><Customer account={customer} onLogin={async account=>{setCustomer(account);if(account)await refreshReservations();else setReservations([]);}} /></div></section>
     <section id="food" className="reveal">
       {customer && <div className="reservations" aria-live="polite"><h2>Your reservations</h2>{reservations.length===0&&<p className="fine">You have no reservations yet.</p>}
-        {reservations.map((r, i) => <article key={r.code}><h3>{r.title}</h3><p>{r.shop} · {r.address}, {r.city}</p><p><b>Pickup code: <span>{r.code}</span></b></p><p className="fine">{r.collected?'Collected':`Pickup closes at ${new Date(r.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`}</p></article>)}
+        {reservations.map(r => <article key={r.code}><h3>{r.title}</h3><p>{r.shop} · {r.address}, {r.city}</p><p><b>Pickup code: <span>{r.code}</span></b></p><p className="fine">{r.collected?'Collected':`Pickup closes at ${new Date(r.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`}</p>{!r.collected && new Date(r.until)>new Date() && <button type="button" className="cancel-reservation" disabled={!!cancelingReservation} onClick={()=>cancelReservation(r.code)}>{cancelingReservation===r.code?'Cancelling…':'Cancel reservation'}</button>}</article>)}
       </div>}
       <h2>Available now</h2><p>Meals rescued so far: {data.saved}</p>
       <button type="button" onClick={() => setListingsVisible(v => !v)} aria-expanded={listingsVisible} aria-controls="available-listings">{listingsVisible ? 'Hide all listings' : `Show all listings (${shown.length})`}</button>
@@ -201,6 +211,7 @@ function App() {
       </>}
     </section>
     <section id="shop" className="reveal access-section shop-access"><h2>For shops</h2><p className="access-intro">Manage your shop listings and customer pickups.</p><div className="access-panel"><span className="access-kicker">SHOP PORTAL</span><Shop /></div></section><section id="admin" className="reveal access-section admin-access"><h2>Administration</h2><p className="access-intro">Restricted area for Resqo administrators.</p><div className="access-panel"><span className="access-kicker">ADMIN PORTAL</span><Admin /></div></section>
-    <footer><p>Own a business? Email <a href="mailto:hoxhawebs@gmail.com">hoxhawebs@gmail.com</a> to request a shop account.</p><small>© Resqo — Created by Olti Hoxha.</small><br/><small>City data from <a href="https://www.geonames.org">GeoNames</a>, CC BY 4.0.</small></footer></>;
+    <Legal />
+    <footer><p>Own a business? Email <a href="mailto:hoxhawebs@gmail.com">hoxhawebs@gmail.com</a> to request a shop account.</p><div className="footer-links"><a href="#privacy">Privacy</a><a href="#terms">Terms</a><a href="#shop-terms">Shop terms</a></div><small>© Resqo — Created by Olti Hoxha.</small><br/><small>City data from <a href="https://www.geonames.org">GeoNames</a>, CC BY 4.0.</small></footer></>;
 }
 createRoot(document.getElementById('root')!).render(<App />);
