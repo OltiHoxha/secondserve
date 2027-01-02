@@ -42,6 +42,25 @@ export async function openDb(url = process.env.DATABASE_URL, dir = 'data') {
       photo bytea
     )`,
 
+    `CREATE TABLE IF NOT EXISTS shop_accounts (
+      id serial PRIMARY KEY,
+      name text NOT NULL UNIQUE,
+      password_hash text NOT NULL,
+      country text NOT NULL,
+      city text NOT NULL,
+      address text NOT NULL,
+      active boolean NOT NULL DEFAULT true,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )`,
+
+    `CREATE TABLE IF NOT EXISTS sessions (
+      token_hash text PRIMARY KEY,
+      role text NOT NULL CHECK (role IN ('admin', 'shop')),
+      shop_id int REFERENCES shop_accounts(id) ON DELETE CASCADE,
+      expires_at timestamptz NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )`,
+
     `CREATE TABLE IF NOT EXISTS claims (
       code text PRIMARY KEY,
       offer int NOT NULL REFERENCES offers,
