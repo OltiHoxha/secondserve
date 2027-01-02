@@ -36,7 +36,8 @@ export function createHandler(db, { password, key, fetchFn = fetch }) {
       return row;
     },
     publish: async (b, ip) => {
-      await shop(b, ip);
+            const account = await shop(b, ip);
+      if (account) b.shop = account;
       const v = [text(b.shop, 60), Object.hasOwn(countries, b.country) ? b.country : null, text(b.city, 100), text(b.address, 120), text(b.title, 60), text(b.about, 200), text(b.allergens, 100)];
       const price = Number(b.price), n = Number(b.count), minutes = Number(b.minutes);
       if (v.includes(null) || b.price === '' || !(price >= 0 && price < 1000000) || !Number.isInteger(n) || n < 1 || n > 50 || !Number.isInteger(minutes) || minutes < 5 || minutes > 1440) throw 400;
@@ -58,8 +59,8 @@ export function createHandler(db, { password, key, fetchFn = fetch }) {
       return { about: (await r.json()).candidates[0].content.parts.map(p => p.text ?? '').join('').trim().slice(0, 200) };
     },
     collect: async (b, ip) => {
-      await shop(b, ip);
-      if (!(await db.q('UPDATE claims SET collected=true WHERE code=$1 AND NOT collected RETURNING code', [String(b.code ?? '').trim().toUpperCase()]))[0]) throw 404;
+        const account = await shop(b, ip);
+      if (!(await db.q('UPDATE claims SET collected=true WHERE code=$1 AND NOT collected AND ($2::text IS NULL OR offer IN (SELECT id FROM offers WHERE shop=$2)) RETURNING code', [String(b.code ?? '').trim().toUpperCase(), account]))[0]) throw 404;
       return {};
     }
   };
