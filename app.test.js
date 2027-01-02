@@ -106,9 +106,29 @@ test('email verification protects customer, shop and admin logins; remembered de
     const customerCookie = sessionCookie(verified);
     assert.equal((await post('reserve', { id: 2, timeZone: 'America/New_York' }, customerCookie)).status, 200);
     assert.equal((await post('reserve', { id: 2, timeZone: 'America/New_York' }, customerCookie)).status, 409);
+    assert.equal((await post('reserve', { id: 3, timeZone: 'America/New_York' }, customerCookie)).status, 200);
+    const bothReservations = await (await post('customerReservations', {}, customerCookie)).json();
+    assert.equal(bothReservations.reservations.length, 2);
+    const jacketCode = bothReservations.reservations.find(item => item.title === 'Jacket').code;
+    const jacketPickup = await post('collect', { code: jacketCode }, shopCookie);
+    assert.equal(jacketPickup.status, 200);
+    assert.equal((await jacketPickup.json()).listingRemoved, true);
+    assert.equal((await db.q('SELECT id FROM offers WHERE id=3')).length, 0);
+    assert.equal((await db.q('SELECT code FROM claims WHERE code=$1',[jacketCode])).length, 0);
     const customerReservations = await post('customerReservations', {}, customerCookie);
     assert.equal(customerReservations.status, 200);
     assert.equal((await customerReservations.json()).reservations.length, 1);
+
+    await db.q("UPDATE claims SET expires_at=now()-interval '1 second' WHERE offer=2 AND customer_id=(SELECT id FROM customer_accounts WHERE email=$1)",['test@example.com']);
+    await post('customerReservations', {}, customerCookie);
+    assert.equal((await db.q('SELECT left_count FROM offers WHERE id=2'))[0].left_count, 2);
+    assert.equal((await post('reserve', { id: 2, timeZone: 'America/New_York' }, customerCookie)).status, 200);
+    await db.q("UPDATE claims SET expires_at=now()-interval '1 second' WHERE offer=2 AND customer_id=(SELECT id FROM customer_accounts WHERE email=$1)",['test@example.com']);
+    await post('customerReservations', {}, customerCookie);
+    assert.equal((await db.q("SELECT count(*)::int AS n FROM customer_no_shows WHERE customer_id=(SELECT id FROM customer_accounts WHERE email=$1)",['test@example.com']))[0].n, 2);
+    const suspendedReservation = await post('reserve', { id: 2, timeZone: 'America/New_York' }, customerCookie);
+    assert.equal(suspendedReservation.status, 423);
+    assert.match((await suspendedReservation.json()).message,/pezulluar/);
     assert.equal((await post('registerCustomer', { name: 'Another Customer', email: 'another@example.com', password: customerPassword, confirmPassword: customerPassword })).status, 422);
 
     assert.equal((await post('login', { role: 'customer', email: 'TEST@example.com', password: 'customerpass123!' })).status, 401);
