@@ -5,17 +5,19 @@ import { createHandler } from './app.js';
 import { createServer } from './server.js';
 
 function cookieHeader(response) {
-  return response.headers.getSetCookie?.().join('; ') || response.headers.get('set-cookie') || '';
+  return response.headers.getSetCookie?.() || [response.headers.get('set-cookie') || ''];
+}
+function cookieValue(response, name) {
+  return cookieHeader(response).map(value => value.split(';', 1)[0]).find(value => value.startsWith(name + '=')) || '';
 }
 function cookiePair(response) {
-  const header = cookieHeader(response);
-  return ['resqo_session', 'resqo_device'].map(name => header.match(new RegExp(name + '=[^;,\\s]+'))?.[0]).filter(Boolean).join('; ');
+  return ['resqo_session', 'resqo_device'].map(name => cookieValue(response, name)).filter(Boolean).join('; ');
 }
 function deviceCookie(response) {
-  return cookieHeader(response).match(/resqo_device=[^;,\\s]+/)?.[0] || '';
+  return cookieValue(response, 'resqo_device');
 }
 function sessionCookie(response) {
-  return cookieHeader(response).match(/resqo_session=[^;,\\s]+/)?.[0] || '';
+  return cookieValue(response, 'resqo_session');
 }
 
 test('email verification protects customer, shop and admin logins; remembered devices expire and can be revoked', async () => {
