@@ -49,7 +49,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
     const [row] = await db.q(`SELECT s.role, s.shop_id, s.customer_id, a.name, a.country, a.city, a.address, c.full_name, c.email
       FROM sessions s LEFT JOIN shop_accounts a ON a.id=s.shop_id
       LEFT JOIN customer_accounts c ON c.id=s.customer_id
-      WHERE s.token_hash=$1 AND s.expires_at > now() AND (s.role='admin' OR (s.role='shop' AND a.active=true) OR (s.role='customer' AND c.id IS NOT NULL))`, [hash(token).toString('hex')]);
+      WHERE s.token_hash=$1 AND s.expires_at > now() AND ((s.role='admin' AND s.admin_password_hash=$2) OR (s.role='shop' AND a.active=true) OR (s.role='customer' AND c.id IS NOT NULL))`, [hash(token).toString('hex'), hash(adminPassword || '').toString('hex')]);
     if (!row || (role && row.role !== role)) throw 401;
     return row;
   }
@@ -58,7 +58,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
     else if (role === 'shop') await db.q(`DELETE FROM sessions WHERE shop_id=$1 AND token_hash IN (SELECT token_hash FROM sessions WHERE shop_id=$1 ORDER BY created_at DESC OFFSET 4)`, [shopId]);
     else await db.q(`DELETE FROM sessions WHERE role='admin' AND token_hash IN (SELECT token_hash FROM sessions WHERE role='admin' ORDER BY created_at DESC OFFSET 4)`);
     const token = randomBytes(32).toString('base64url');
-    await db.q('INSERT INTO sessions (token_hash, role, shop_id, customer_id, expires_at) VALUES ($1,$2,$3,$4,now()+interval \'7 days\')', [hash(token).toString('hex'), role, shopId, customerId]);
+    await db.q('INSERT INTO sessions (token_hash, role, shop_id, customer_id, admin_password_hash, expires_at) VALUES ($1,$2,$3,$4,$5,now()+interval \'7 days\')', [hash(token).toString('hex'), role, shopId, customerId, role === 'admin' ? hash(adminPassword).toString('hex') : null]);
     res.setHeader('Set-Cookie', `${cookieName}=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${sessionDays * 86400}`);
   }
   const clearSession = res => res.setHeader('Set-Cookie', `${cookieName}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`);
