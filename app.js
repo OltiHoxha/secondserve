@@ -235,7 +235,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
         ), removed_sessions AS (
           DELETE FROM sessions WHERE customer_id=$1
         ), removed_account AS (
-          DELETE FROM customer_accounts WHERE id=$1 RETURNING id
+          DELETE FROM customer_accounts WHERE id=$1 AND (SELECT count(*) FROM restored)>=0 AND (SELECT count(*) FROM removed_resets)>=0 AND (SELECT count(*) FROM removed_pending)>=0 AND (SELECT count(*) FROM removed_sessions)>=0 RETURNING id
         )
         SELECT id FROM removed_account`, [account.customer_id]);
       if (!deleted) throw 404;
@@ -251,11 +251,11 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
           DELETE FROM claims WHERE offer IN (SELECT id FROM offers WHERE shop=(SELECT name FROM target))
           RETURNING offer
         ), removed_offers AS (
-          DELETE FROM offers WHERE shop=(SELECT name FROM target) RETURNING id
+          DELETE FROM offers WHERE shop=(SELECT name FROM target) AND (SELECT count(*) FROM removed_claims)>=0 RETURNING id
         ), removed_sessions AS (
           DELETE FROM sessions WHERE shop_id=$1
         ), removed_account AS (
-          DELETE FROM shop_accounts WHERE id=$1 RETURNING id
+          DELETE FROM shop_accounts WHERE id=$1 AND (SELECT count(*) FROM removed_offers)>=0 AND (SELECT count(*) FROM removed_sessions)>=0 RETURNING id
         )
         SELECT id FROM removed_account`, [account.shop_id]);
       if (!deleted) throw 404;
