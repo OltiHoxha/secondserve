@@ -261,7 +261,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       await limit('admin-delete-listing:' + ip, 30, 600);
       const id=Number(b.id); if(!Number.isSafeInteger(id)||id<1) throw 400;
       const [deleted]=await db.q(`WITH target AS MATERIALIZED (SELECT id FROM offers WHERE id=$1 FOR UPDATE),
-        removed_claims AS (DELETE FROM claims WHERE offer IN (SELECT id FROM target)),
+        removed_claims AS (DELETE FROM claims WHERE offer IN (SELECT id FROM target) RETURNING offer),
         removed_offer AS (DELETE FROM offers WHERE id IN (SELECT id FROM target) AND (SELECT count(*) FROM removed_claims)>=0 RETURNING id)
         SELECT id FROM removed_offer`,[id]);
       if(!deleted) throw 404;
