@@ -4,15 +4,18 @@ import { openDb } from './db.js';
 import { createHandler } from './app.js';
 import { createServer } from './server.js';
 
+function cookieHeader(response) {
+  return response.headers.getSetCookie?.().join('; ') || response.headers.get('set-cookie') || '';
+}
 function cookiePair(response) {
-  const header = response.headers.get('set-cookie') || '';
+  const header = cookieHeader(response);
   return ['resqo_session', 'resqo_device'].map(name => header.match(new RegExp(name + '=[^;,\\s]+'))?.[0]).filter(Boolean).join('; ');
 }
 function deviceCookie(response) {
-  return (response.headers.get('set-cookie') || '').match(/resqo_device=[^;,\\s]+/)?.[0] || '';
+  return cookieHeader(response).match(/resqo_device=[^;,\\s]+/)?.[0] || '';
 }
 function sessionCookie(response) {
-  return (response.headers.get('set-cookie') || '').match(/resqo_session=[^;,\\s]+/)?.[0] || '';
+  return cookieHeader(response).match(/resqo_session=[^;,\\s]+/)?.[0] || '';
 }
 
 test('email verification protects customer, shop and admin logins; remembered devices expire and can be revoked', async () => {
