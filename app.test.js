@@ -43,7 +43,7 @@ test('email verification protects customer, shop and admin logins; remembered de
     if (!data.verificationRequired) return started;
     assert.ok(data.challengeId);
     assert.match(emailPayload.text, /login verification code/);
-    const code = emailPayload.text.match(/\\b\\d{6}\\b/)[0];
+    const code = emailPayload.text.match(/\b\d{6}\b/)[0];
     return post('verifyLogin', { challengeId: data.challengeId, code, rememberDevice }, cookie);
   };
   try {
@@ -53,7 +53,7 @@ test('email verification protects customer, shop and admin logins; remembered de
     assert.equal(adminChallenge.status, 200);
     const adminChallengeData = await adminChallenge.json();
     assert.equal(adminChallengeData.verificationRequired, true);
-    const adminCode = emailPayload.text.match(/\\b\\d{6}\\b/)[0];
+    const adminCode = emailPayload.text.match(/\b\d{6}\b/)[0];
     const admin = await post('verifyLogin', { challengeId: adminChallengeData.challengeId, code: adminCode, rememberDevice: true });
     assert.equal(admin.status, 200);
     const adminCookie = cookiePair(admin);
@@ -72,7 +72,7 @@ test('email verification protects customer, shop and admin logins; remembered de
     const shopChallengeData = await shopChallenge.json();
     assert.equal(shopChallengeData.verificationRequired, true);
     assert.match(emailPayload.to, /furra@example.com/);
-    const shopCode = emailPayload.text.match(/\\b\\d{6}\\b/)[0];
+    const shopCode = emailPayload.text.match(/\b\d{6}\b/)[0];
     const shop = await post('verifyLogin', { challengeId: shopChallengeData.challengeId, code: shopCode, rememberDevice: true });
     assert.equal(shop.status, 200);
     const shopCookie = cookiePair(shop);
@@ -94,7 +94,7 @@ test('email verification protects customer, shop and admin logins; remembered de
     const registered = await post('registerCustomer', { name: 'Test Customer', email: 'test@example.com', password: customerPassword, confirmPassword: customerPassword });
     assert.equal(registered.status, 200);
     assert.equal((await registered.json()).verificationRequired, true);
-    const registrationCode = emailPayload.text.match(/\\b\\d{6}\\b/)[0];
+    const registrationCode = emailPayload.text.match(/\b\d{6}\b/)[0];
     const verified = await post('verifyCustomerRegistration', { email: 'test@example.com', code: registrationCode });
     assert.equal(verified.status, 200);
     const customerCookie = sessionCookie(verified);
@@ -110,7 +110,7 @@ test('email verification protects customer, shop and admin logins; remembered de
     assert.equal(customerChallenge.status, 200);
     const customerChallengeData = await customerChallenge.json();
     assert.equal(customerChallengeData.verificationRequired, true);
-    const customerCode = emailPayload.text.match(/\\b\\d{6}\\b/)[0];
+    const customerCode = emailPayload.text.match(/\b\d{6}\b/)[0];
     assert.equal((await post('verifyLogin', { challengeId: customerChallengeData.challengeId, code: '000000' })).status, 401);
     const customerLogin = await post('verifyLogin', { challengeId: customerChallengeData.challengeId, code: customerCode, rememberDevice: true });
     assert.equal(customerLogin.status, 200);
@@ -128,7 +128,7 @@ test('email verification protects customer, shop and admin logins; remembered de
     assert.equal((await afterRevocation.json()).verificationRequired, true);
 
     assert.equal((await post('requestPasswordReset', { email: 'test@example.com' })).status, 200);
-    const resetCode = emailPayload.text.match(/\\b\\d{6}\\b/)[0];
+    const resetCode = emailPayload.text.match(/\b\d{6}\b/)[0];
     assert.equal((await post('verifyPasswordResetCode', { email: 'test@example.com', code: resetCode })).status, 200);
     assert.equal((await post('resetCustomerPassword', { email: 'test@example.com', code: resetCode, password: customerPassword, confirmPassword: customerPassword })).status, 422);
     const newPassword = 'NewCustomerPass456!';
@@ -184,7 +184,7 @@ test('customer and shop account deletion removes related data and restores uncol
     const started = await post('login', body);
     const data = await started.json();
     if (!data.verificationRequired) return started;
-    const code = emailPayload.text.match(/\\b\\d{6}\\b/)[0];
+    const code = emailPayload.text.match(/\b\d{6}\b/)[0];
     return post('verifyLogin', { challengeId: data.challengeId, code, rememberDevice });
   };
   try {
@@ -209,7 +209,7 @@ test('customer and shop account deletion removes related data and restores uncol
       name: 'Deletion Test Customer', email: 'delete-test@example.com',
       password: 'CustomerPassword123!', confirmPassword: 'CustomerPassword123!'
     })).status, 200);
-    const registrationCode = emailPayload.text.match(/\\b\\d{6}\\b/)[0];
+    const registrationCode = emailPayload.text.match(/\b\d{6}\b/)[0];
     const verified = await post('verifyCustomerRegistration', {
       email: 'delete-test@example.com', code: registrationCode
     });
