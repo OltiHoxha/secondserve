@@ -101,6 +101,7 @@ test('email verification protects customer, shop and admin logins; remembered de
     const verified = await post('verifyCustomerRegistration', { email: 'test@example.com', code: registrationCode });
     assert.equal(verified.status, 200);
     const customerCookie = sessionCookie(verified);
+    console.log('registration session debug', { customerCookie, cookies: cookieHeader(verified), sessions: await db.q('SELECT role,mfa_verified FROM sessions') });
     assert.equal((await post('reserve', { id: 1 }, customerCookie)).status, 200);
     assert.equal((await post('reserve', { id: 1 }, customerCookie)).status, 409);
     const customerReservations = await post('customerReservations', {}, customerCookie);
