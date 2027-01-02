@@ -53,10 +53,19 @@ export async function openDb(url = process.env.DATABASE_URL, dir = 'data') {
       created_at timestamptz NOT NULL DEFAULT now()
     )`,
 
+    `CREATE TABLE IF NOT EXISTS customer_accounts (
+      id serial PRIMARY KEY,
+      full_name text NOT NULL UNIQUE,
+      password_hash text NOT NULL,
+      password_fingerprint text NOT NULL UNIQUE,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )`,
+
     `CREATE TABLE IF NOT EXISTS sessions (
       token_hash text PRIMARY KEY,
-      role text NOT NULL CHECK (role IN ('admin', 'shop')),
+      role text NOT NULL CHECK (role IN ('admin', 'shop', 'customer')),
       shop_id int REFERENCES shop_accounts(id) ON DELETE CASCADE,
+      customer_id int REFERENCES customer_accounts(id) ON DELETE CASCADE,
       expires_at timestamptz NOT NULL,
       created_at timestamptz NOT NULL DEFAULT now()
     )`,
@@ -64,8 +73,16 @@ export async function openDb(url = process.env.DATABASE_URL, dir = 'data') {
     `CREATE TABLE IF NOT EXISTS claims (
       code text PRIMARY KEY,
       offer int NOT NULL REFERENCES offers,
-      collected boolean NOT NULL DEFAULT false
+      customer_id int REFERENCES customer_accounts(id) ON DELETE CASCADE,
+      collected boolean NOT NULL DEFAULT false,
+      created_at timestamptz NOT NULL DEFAULT now()
     )`,
+
+    `ALTER TABLE sessions DROP CONSTRAINT IF EXISTS sessions_role_check`,
+    `ALTER TABLE sessions ADD CONSTRAINT sessions_role_check CHECK (role IN ('admin', 'shop', 'customer'))`,
+    `ALTER TABLE sessions ADD COLUMN IF NOT EXISTS customer_id int REFERENCES customer_accounts(id) ON DELETE CASCADE`,
+    `ALTER TABLE claims ADD COLUMN IF NOT EXISTS customer_id int REFERENCES customer_accounts(id) ON DELETE CASCADE`,
+    `ALTER TABLE claims ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now()`,
 
     `CREATE TABLE IF NOT EXISTS hits (
       who text NOT NULL,
