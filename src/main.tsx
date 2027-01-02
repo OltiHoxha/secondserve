@@ -63,11 +63,12 @@ function PasswordField({ label, value, onChange, autoComplete, placeholder, minL
 function Customer({ account, onLogin }: { account: CustomerAccount | null; onLogin: (account: CustomerAccount | null) => void }) {
   const [mode,setMode]=useState<'login'|'register'|'verify'|'forgot'|'reset-code'|'reset-password'>('register');
   const [email,setEmail]=useState(''),[name,setName]=useState(''),[password,setPassword]=useState(''),[confirmPassword,setConfirmPassword]=useState('');
-  const [code,setCode]=useState(''),[msg,say]=useState(''),[busy,wait]=useState(false),[cooldown,setCooldown]=useState(0);
+  const [code,setCode]=useState(''),[msg,say]=useState(''),[busy,wait]=useState(false),[cooldown,setCooldown]=useState(0),[acceptedTerms,setAcceptedTerms]=useState(false);
   useEffect(()=>{if(cooldown<=0)return;const timer=setTimeout(()=>setCooldown(v=>Math.max(0,v-1)),1000);return()=>clearTimeout(timer);},[cooldown]);
-  const switchMode=(next:typeof mode)=>{setMode(next);say('');setPassword('');setConfirmPassword('');setCode('');};
+  const switchMode=(next:typeof mode)=>{setMode(next);say('');setPassword('');setConfirmPassword('');setCode('');setAcceptedTerms(false);};
   const run=async(e:FormEvent)=>{e.preventDefault();wait(true);say('');try{
     if(mode==='register'){
+      if(!acceptedTerms)throw new Error('Please read and accept the Privacy Policy and Terms of Service to continue.');
       if(password!==confirmPassword)throw new Error('Your passwords do not match.');
       await api('registerCustomer',{name,email,password,confirmPassword});setMode('verify');setCode('');say('We sent a six-digit verification code to your email. Enter it below to finish creating your account.');
     }else if(mode==='verify'){
@@ -91,7 +92,7 @@ function Customer({ account, onLogin }: { account: CustomerAccount | null; onLog
     <form onSubmit={run}>
       <h3>{mode==='register'?'Create your customer account':mode==='verify'?'Verify your email':mode==='login'?'Customer login':mode==='forgot'?'Forgot your password?':mode==='reset-code'?'Verify your reset code':'Choose a new password'}</h3>
       <label>Email address<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required maxLength={254} autoComplete="off" placeholder="you@example.com" readOnly={mode==='verify'}/></label>
-      {mode==='register'&&<><label>Your name<input value={name} onChange={e=>setName(e.target.value)} required maxLength={80} autoComplete="name" placeholder="Your full name"/></label><PasswordField label="Password" value={password} onChange={setPassword} autoComplete="off" placeholder="At least 8 characters"/><PasswordField label="Confirm password" value={confirmPassword} onChange={setConfirmPassword} autoComplete="off" placeholder="Enter your password again"/></>}
+      {mode==='register'&&<><label>Your name<input value={name} onChange={e=>setName(e.target.value)} required maxLength={80} autoComplete="name" placeholder="Your full name"/></label><PasswordField label="Password" value={password} onChange={setPassword} autoComplete="off" placeholder="At least 8 characters"/><PasswordField label="Confirm password" value={confirmPassword} onChange={setConfirmPassword} autoComplete="off" placeholder="Enter your password again"/><label className="terms-consent"><input type="checkbox" checked={acceptedTerms} onChange={e=>setAcceptedTerms(e.target.checked)} required/><span>I have read and agree to the <a href="/legal#privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a> and <a href="/legal#terms" target="_blank" rel="noopener noreferrer">Terms of Service</a>.</span></label></>}
       {mode==='verify'&&<><label>Six-digit email verification code<input value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,6))} inputMode="numeric" pattern="[0-9]{6}" minLength={6} maxLength={6} required autoComplete="one-time-code" placeholder="000000"/></label><p className="fine">The code expires in 3 minutes. If it expires, go back to signup and submit again to request a new one.</p></>}
       {mode==='login'&&<PasswordField label="Password" value={password} onChange={setPassword} autoComplete="off" placeholder="Enter your password"/>}
       {mode==='forgot'&&<p className="fine">We'll email you a six-digit code. It expires after 3 minutes.</p>}
@@ -210,6 +211,7 @@ function App() {
       document.removeEventListener('keydown', closeOnEscape);
     };
   }, [mobileMenuOpen]);
+  if (window.location.pathname.replace(/\/+$/, '') === '/legal') return <><nav><b>Resqo</b><a href="/">Back to Resqo</a></nav><Legal/><footer><a href="/">← Back to Resqo</a></footer></>;
   return <>
     <nav ref={navRef}>
       <b>Resqo</b>
@@ -246,8 +248,7 @@ function App() {
         <div id="available-listings" className="grid">{shown.map(l => <Card key={l.id} l={l} customer={!!customer} onReserved={refreshReservations} />)}</div>{!shown.length && <p>Nothing listed here right now.</p>}
       </>}
     </section>
-    <section id="shop" className="reveal access-section shop-access"><h2>For shops</h2><p className="access-intro">Manage your shop listings and customer pickups.</p><div className="access-panel"><span className="access-kicker">SHOP PORTAL</span><Shop /></div></section><section id="admin" className="reveal access-section admin-access"><h2>Administration</h2><p className="access-intro">Restricted area for Resqo administrators.</p><div className="access-panel"><span className="access-kicker">ADMIN PORTAL</span><Admin /></div></section>
-    <Legal />
-    <footer><p>Own a business? Email <a href="mailto:hoxhawebs@gmail.com">hoxhawebs@gmail.com</a> to request a shop account.</p><div className="footer-links"><a href="#privacy">Privacy</a><a href="#terms">Terms</a><a href="#shop-terms">Shop terms</a></div><small>© Resqo — Created by Olti Hoxha.</small><br/><small>City data from <a href="https://www.geonames.org">GeoNames</a>, CC BY 4.0.</small></footer></>;
+    <section id="shop" className="reveal access-section shop-access"><h2>For shops</h2><p className="access-intro">Manage your shop listings and customer pickups.</p><p className="shop-disclaimer"><strong>Important:</strong> Shop accounts are for your business and authorised staff only. Do not share your login details. Credential sharing or misuse may result in immediate suspension, password reset and loss of access; fees for the affected access period are non-refundable to the fullest extent permitted by law. Read the <a href="/legal#shop-terms" target="_blank" rel="noopener noreferrer">Shop Partner Terms</a>.</p><div className="access-panel"><span className="access-kicker">SHOP PORTAL</span><Shop /></div></section><section id="admin" className="reveal access-section admin-access"><h2>Administration</h2><p className="access-intro">Restricted area for Resqo administrators.</p><div className="access-panel"><span className="access-kicker">ADMIN PORTAL</span><Admin /></div></section>
+    <footer><p>Own a business? Email <a href="mailto:hoxhawebs@gmail.com">hoxhawebs@gmail.com</a> to request a shop account.</p><div className="footer-links"><a href="/legal#privacy">Privacy</a><a href="/legal#terms">Terms</a><a href="/legal#shop-terms">Shop terms</a></div><small>© Resqo — Created by Olti Hoxha.</small><br/><small>City data from <a href="https://www.geonames.org">GeoNames</a>, CC BY 4.0.</small></footer></>;
 }
 createRoot(document.getElementById('root')!).render(<App />);
