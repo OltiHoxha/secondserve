@@ -57,7 +57,7 @@ function PasswordField({ label, value, onChange, autoComplete, placeholder, minL
 }
 
 function Customer({ account, onLogin }: { account: CustomerAccount | null; onLogin: (account: CustomerAccount | null) => void }) {
-  const [mode,setMode]=useState<'login'|'register'|'verify'|'forgot'|'reset'>('register');
+  const [mode,setMode]=useState<'login'|'register'|'verify'|'forgot'|'reset-code'|'reset-password'>('register');
   const [email,setEmail]=useState(''),[name,setName]=useState(''),[password,setPassword]=useState(''),[confirmPassword,setConfirmPassword]=useState('');
   const [code,setCode]=useState(''),[msg,say]=useState(''),[busy,wait]=useState(false),[cooldown,setCooldown]=useState(0);
   useEffect(()=>{if(cooldown<=0)return;const timer=setTimeout(()=>setCooldown(v=>Math.max(0,v-1)),1000);return()=>clearTimeout(timer);},[cooldown]);
@@ -71,8 +71,10 @@ function Customer({ account, onLogin }: { account: CustomerAccount | null; onLog
     }else if(mode==='login'){
       const result=await api('login',{role:'customer',email,password});onLogin(result.customer);setPassword('');say('Welcome back.');
     }else if(mode==='forgot'){
-      await api('requestPasswordReset',{email});setMode('reset');setCooldown(30);say('If an account exists for that email, a verification code has been sent. Check your inbox.');
-    }else{
+      await api('requestPasswordReset',{email});setMode('reset-code');setCooldown(30);say('If an account exists for that email, a verification code has been sent. Check your inbox.');
+    }else if(mode==='reset-code'){
+      await api('verifyPasswordResetCode',{email,code});setMode('reset-password');setPassword('');setConfirmPassword('');say('Code verified. Choose your new password below.');
+    }else if(mode==='reset-password'){
       if(password!==confirmPassword)throw new Error('Your new passwords do not match.');
       const result=await api('resetCustomerPassword',{email,code,password,confirmPassword});switchMode('login');say(result.message);
     }
@@ -83,14 +85,14 @@ function Customer({ account, onLogin }: { account: CustomerAccount | null; onLog
   return <>
     <div className="auth-switch"><button type="button" className={mode==='register'?'selected':''} onClick={()=>switchMode('register')}>Create account</button><button type="button" className={mode==='login'?'selected':''} onClick={()=>switchMode('login')}>Log in</button></div>
     <form onSubmit={run}>
-      <h3>{mode==='register'?'Create your customer account':mode==='verify'?'Verify your email':mode==='login'?'Customer login':mode==='forgot'?'Forgot your password?':'Reset your password'}</h3>
+      <h3>{mode==='register'?'Create your customer account':mode==='verify'?'Verify your email':mode==='login'?'Customer login':mode==='forgot'?'Forgot your password?':mode==='reset-code'?'Verify your reset code':'Choose a new password'}</h3>
       <label>Email address<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required maxLength={254} autoComplete="email" placeholder="you@example.com" readOnly={mode==='verify'}/></label>
       {mode==='register'&&<><label>Your name<input value={name} onChange={e=>setName(e.target.value)} required maxLength={80} autoComplete="name" placeholder="Your full name"/></label><PasswordField label="Password" value={password} onChange={setPassword} autoComplete="new-password" placeholder="At least 8 characters"/><PasswordField label="Confirm password" value={confirmPassword} onChange={setConfirmPassword} autoComplete="new-password" placeholder="Enter your password again"/></>}
       {mode==='verify'&&<><label>Six-digit email verification code<input value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,6))} inputMode="numeric" pattern="[0-9]{6}" minLength={6} maxLength={6} required autoComplete="one-time-code" placeholder="000000"/></label><p className="fine">The code expires in 3 minutes. If it expires, go back to signup and submit again to request a new one.</p></>}
       {mode==='login'&&<PasswordField label="Password" value={password} onChange={setPassword} autoComplete="current-password" placeholder="Enter your password"/>}
       {mode==='forgot'&&<p className="fine">We'll email you a six-digit code. It expires after 3 minutes.</p>}
-      {mode==='reset'&&<><label>Six-digit verification code<input value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,6))} inputMode="numeric" pattern="[0-9]{6}" minLength={6} maxLength={6} required autoComplete="one-time-code" placeholder="000000"/></label><PasswordField label="New password" value={password} onChange={setPassword} autoComplete="new-password" placeholder="At least 8 characters"/><PasswordField label="Confirm new password" value={confirmPassword} onChange={setConfirmPassword} autoComplete="new-password" placeholder="Enter your new password again"/><p className="fine">Your new password must be different from your previous password. The code expires in 3 minutes.</p><button type="button" className="secondary-action" onClick={resend} disabled={busy||cooldown>0}>{cooldown>0?'Resend code in '+cooldown+'s':'Resend verification code'}</button></>}
-      <button disabled={busy}>{mode==='register'?'Continue':mode==='verify'?'Verify email and create account':mode==='login'?'Log in':mode==='forgot'?'Send verification code':'Reset password'}</button>
+      {(mode==='reset-code'||mode==='reset-password')&&<><label>Six-digit verification code<input value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,6))} inputMode="numeric" pattern="[0-9]{6}" minLength={6} maxLength={6} required autoComplete="one-time-code" placeholder="000000" readOnly={mode==='reset-password'}/></label>{mode==='reset-code'?<><p className="fine">Enter the code sent to your email. It expires in 3 minutes.</p><button type="button" className="secondary-action" onClick={resend} disabled={busy||cooldown>0}>{cooldown>0?'Resend code in '+cooldown+'s':'Resend verification code'}</button></>:<><p className="fine">Your code is verified. Choose a new password, then confirm it.</p><PasswordField label="New password" value={password} onChange={setPassword} autoComplete="new-password" placeholder="At least 8 characters"/><PasswordField label="Confirm new password" value={confirmPassword} onChange={setConfirmPassword} autoComplete="new-password" placeholder="Enter your new password again"/></>}</>}
+      <button disabled={busy}>{mode==='register'?'Continue':mode==='verify'?'Verify email and create account':mode==='login'?'Log in':mode==='forgot'?'Send verification code':mode==='reset-code'?'Verify code':'Save new password'}</button>
       {mode==='login'&&<button type="button" className="text-action" onClick={()=>switchMode('forgot')}>Forgot password?</button>}
       {mode!=='login'&&<button type="button" className="text-action" onClick={()=>switchMode('login')}>Back to login</button>}
       <p role="status" aria-live="polite">{msg}</p>
