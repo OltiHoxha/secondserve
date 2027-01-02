@@ -242,6 +242,16 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       if(!b.active) await db.q('DELETE FROM sessions WHERE shop_id=$1',[Number(b.id)]);
       return {};
     },
+    setShopPassword: async (b, ip, req) => {
+      await session(req,'admin');
+      await limit('admin-shop-password:' + ip, 20, 600);
+      const id=Number(b.id);
+      if(!Number.isSafeInteger(id)||id<1||typeof b.password!=='string'||b.password.length<12||b.password.length>200) throw 400;
+      const [updated]=await db.q('UPDATE shop_accounts SET password_hash=$2 WHERE id=$1 RETURNING id',[id,await passwordHash(b.password)]);
+      if(!updated) throw 404;
+      await db.q('DELETE FROM sessions WHERE shop_id=$1',[id]);
+      return {};
+    },
     myOffers: async (b, ip, req) => {
       const account = await session(req, 'shop');
       await limit('shop-list-offers:' + account.shop_id, 60, 600);
@@ -279,6 +289,21 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       const account = await session(req, 'customer');
       await limit('customer-reservations:' + account.customer_id, 60, 600);
       return { reservations: await db.q(`SELECT c.code, c.collected, o.id, o.shop, o.title, o.address, o.city, o.until FROM claims c JOIN offers o ON o.id=c.offer WHERE c.customer_id=$1 ORDER BY c.created_at DESC LIMIT 200`, [account.customer_id]) };
+    },
+    cancelReservation: async (b, ip, req) => {
+      const account=await session(req,'customer');
+      await limit('cancel-reservation:' + account.customer_id, 10, 600);
+      const code=typeof b.code==='string'?b.code.trim().toUpperCase():'';
+      if(!/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(code)) throw 400;
+      const [result]=await db.q(`WITH removed AS (
+        DELETE FROM claims c USING offers o
+        WHERE c.offer=o.id AND c.code=$1 AND c.customer_id=$2 AND c.collected=false AND o.until>now()
+        RETURNING c.offer
+      ), restored AS (
+        UPDATE offers SET left_count=left_count+1 WHERE id IN (SELECT offer FROM removed) RETURNING id
+      ) SELECT (SELECT count(*)::int FROM removed) AS cancelled, (SELECT count(*)::int FROM restored) AS restored`,[code,account.customer_id]);
+      if(!result?.cancelled) throw 409;
+      return {cancelled:true};
     },
     reserve: async (b, ip, req) => {
       const account = await session(req, 'customer');

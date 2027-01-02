@@ -1,0 +1,44 @@
+:root{--night:#0d1f16;--cream:#fbf6ea;--tomato:#ff5a36;--lime:#c6f267}*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:var(--night);color:var(--cream);font:17px/1.55 "Avenir Next","Segoe UI",system-ui,sans-serif}
+nav{position:fixed;inset:0 0 auto;z-index:2;display:flex;gap:22px;padding:16px 6vw;background:#0d1f16cc;backdrop-filter:blur(14px)}nav b{margin-right:auto}a{color:inherit;text-decoration:none}
+header{position:relative;min-height:100vh;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;padding:90px 6vw 8vh;background:radial-gradient(circle at 50% 35%,#245c3f,var(--night) 65%)}
+canvas{position:absolute;inset:0;width:100%;height:80%}h1,h2,h3,header p,.cta{position:relative;margin:0}h1{font-size:clamp(3rem,10vw,8rem);line-height:.92;letter-spacing:-.045em}
+header p{max-width:440px;margin:22px 0}.cta,button{background:var(--tomato);color:#160b07;border:0;border-radius:40px;padding:13px 24px;font:600 1rem inherit;font-family:inherit;cursor:pointer}button:disabled{opacity:.45}
+section{padding:90px 6vw;scroll-margin-top:40px}h2{font-size:clamp(2.2rem,6vw,4.5rem);letter-spacing:-.03em;line-height:1.05}
+.reveal{opacity:0;transform:perspective(1200px) rotateX(10deg) translateY(60px);transition:1s cubic-bezier(.2,.8,.2,1)}.reveal.seen{opacity:1;transform:none}
+.steps,.grid{display:grid;gap:22px;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));perspective:1000px}
+.steps{background:var(--lime);color:var(--night)}.steps i{font:italic 4rem/1 Georgia,serif}
+article{background:var(--cream);color:var(--night);padding:26px;border-radius:26px;box-shadow:0 30px 50px #0008;transition:transform .15s}article h3{font-size:1.7rem}.fine,small{opacity:.75;font-size:.85rem}.price{font-size:2rem;font-weight:700;margin:8px 0}.price span{font-size:.85rem;font-weight:400}
+form{display:grid;gap:14px;max-width:640px;margin-top:30px}label{display:grid;gap:4px}input{font:inherit;padding:13px;border-radius:12px;border:1px solid #fbf6ea44;background:#ffffff12;color:inherit;min-width:0}
+:focus-visible{outline:3px solid var(--lime)}@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+.grid{grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr))}
+article img,.preview{width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;border-radius:16px}.preview{max-width:320px}
+.filters{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));max-width:640px;margin-bottom:28px;position:relative;z-index:1}
+.drop{position:relative;display:grid;gap:4px;perspective:700px}
+.drop .trigger{display:flex;justify-content:space-between;align-items:center;text-align:left;background:#ffffff12;color:var(--cream);border:1px solid #fbf6ea44;border-radius:16px;padding:14px 18px}
+.trigger::after{content:"";width:9px;height:9px;border:solid var(--lime);border-width:0 2px 2px 0;transform:rotate(45deg);margin-left:12px;transition:transform .25s}.trigger[aria-expanded=true]::after{transform:rotate(225deg)}
+.panel{position:absolute;top:calc(100% + 8px);left:0;right:0;z-index:5;background:#143325;border:1px solid var(--lime);border-radius:20px;padding:10px;box-shadow:0 30px 60px #000a;transform-origin:top;animation:fold .3s cubic-bezier(.2,.9,.3,1.2)}
+@keyframes fold{from{opacity:0;transform:rotateX(-50deg)}}.panel input{width:100%}
+.panel ul{list-style:none;margin:8px 0 0;padding:0;max-height:240px;overflow:auto}.panel li{padding:11px 14px;border-radius:12px;cursor:pointer;color:var(--cream)}.panel li:hover,.panel li.active{background:var(--lime);color:var(--night)}.panel li[aria-selected=true]{font-weight:700}
+footer{padding:60px 6vw;border-top:1px solid #fbf6ea33}footer a{color:var(--lime)}
+.drop .trigger{font:inherit}
+
+.password-wrap{display:flex;align-items:stretch;gap:8px}.password-wrap input{flex:1;width:100%}.password-eye{display:grid;place-items:center;min-width:48px;padding:10px;border-radius:12px;background:#ffffff12;color:var(--cream);border:1px solid #fbf6ea44}.password-eye svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.text-action,.secondary-action{background:transparent;color:var(--lime);border:1px solid #c6f26766;justify-self:start;padding:10px 16px}.text-action:hover,.secondary-action:hover{background:#c6f26718}
+
+
+/* Clearly separated account portals */
+.access-section{position:relative}
+.access-section .access-intro{margin:12px 0 28px;max-width:560px;opacity:.75}
+.access-panel{max-width:760px;padding:clamp(22px,4vw,38px);border:1px solid #fbf6ea2b;border-radius:28px;background:linear-gradient(145deg,#173426,#10251b);box-shadow:0 24px 60px #0005}
+.access-panel form{margin-top:22px}
+.access-kicker{display:inline-flex;align-items:center;font-size:.72rem;letter-spacing:.18em;font-weight:800;color:var(--lime);padding:7px 12px;border:1px solid #c6f26755;border-radius:30px}
+.shop-access .access-panel{border-top:3px solid #7dd9b2}
+.shop-access .access-kicker{color:#7dd9b2;border-color:#7dd9b255}
+.admin-access .access-panel{border-top:3px solid #ff9b7e;background:linear-gradient(145deg,#34231f,#201b19)}
+.admin-access .access-kicker{color:#ff9b7e;border-color:#ff9b7e66}
+.auth-switch{display:flex;gap:8px;margin:24px 0 10px;padding:6px;max-width:420px;border:1px solid #fbf6ea33;border-radius:16px;background:#07170f}
+.auth-switch button{flex:1;background:transparent;color:var(--cream);border-radius:11px;padding:11px 16px}
+.auth-switch button.selected{background:var(--lime);color:var(--night)}
+.access-panel article{box-shadow:none;border:1px solid #0d1f1615}
+.access-panel>div>h3,.access-panel form>h3{margin-top:8px}
+@media(max-width:600px){.access-panel{padding:20px;border-radius:20px}.auth-switch{width:100%}}

@@ -2,7 +2,7 @@ name: Security and build checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, resqo-legal-ux-preview]
   pull_request:
     branches: [main]
 
