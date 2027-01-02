@@ -110,6 +110,10 @@ test('email verification protects customer, shop and admin logins; remembered de
     const bothReservations = await (await post('customerReservations', {}, customerCookie)).json();
     assert.equal(bothReservations.reservations.length, 2);
     const jacketCode = bothReservations.reservations.find(item => item.title === 'Jacket').code;
+    const jacketStock = (await db.q('SELECT total_count,collected_count,left_count FROM offers WHERE id=3'))[0];
+    assert.equal(jacketStock.total_count, 1);
+    assert.equal(jacketStock.collected_count, 0);
+    assert.equal(jacketStock.left_count, 0);
     const jacketPickup = await post('collect', { code: jacketCode }, shopCookie);
     assert.equal(jacketPickup.status, 200);
     assert.equal((await jacketPickup.json()).listingRemoved, true);
