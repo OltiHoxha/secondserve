@@ -347,7 +347,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
     } catch(e) {
       if(typeof e!=='number') console.error(e.message);
       const status=typeof e==='number'?e:e instanceof SyntaxError?400:e?.code==='23505'?409:Number.isInteger(e?.status)?e.status:500;
-      send(status,e?.code?{code:e.code,retryAfter:e.retryAfter}:{});
+      send(status,status===429?{message:'Too many requests',retryAfter:60}:{});
     }
   };
 }
