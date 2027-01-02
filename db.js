@@ -8,7 +8,11 @@ export async function openDb(url = process.env.DATABASE_URL, dir = 'data') {
     const { default: pg } = await import('pg');
     const pool = new pg.Pool({
       connectionString: url,
-      max: 3
+      max: 3,
+      connectionTimeoutMillis: 5000,
+      idleTimeoutMillis: 30000,
+      statement_timeout: 5000,
+      query_timeout: 7000
     });
 
     query = (s, a) => pool.query(s, a);
