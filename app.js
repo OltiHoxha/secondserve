@@ -95,7 +95,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       await limit('customer-verify:' + ip, 10);
       if (!customerPasswordSecret || customerPasswordSecret.length < 32) throw 503;
       const email=text(b.email,254)?.toLowerCase(), code=typeof b.code==='string'?b.code.trim():'';
-      if (!email || !/^\\d{6}$/.test(code)) throw 400;
+      if (!email || !/^\d{6}$/.test(code)) throw 400;
       const [pending]=await db.q('SELECT full_name,password_hash,password_fingerprint,code_hash FROM pending_customer_registrations WHERE email=$1 AND expires_at>now() AND attempts<5',[email]);
       if (!pending) throw 401;
       const supplied=createHmac('sha256',customerPasswordSecret).update('registration:'+code).digest('hex');
@@ -135,7 +135,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       const email = text(b.email, 254)?.toLowerCase();
       const code = typeof b.code === 'string' ? b.code.trim() : '';
       const password = b.password;
-      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^\\d{6}$/.test(code) || typeof password !== 'string' || password.length < 8 || password.length > 200 || password !== b.confirmPassword) throw 400;
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^\d{6}$/.test(code) || typeof password !== 'string' || password.length < 8 || password.length > 200 || password !== b.confirmPassword) throw 400;
       const [reset] = await db.q('SELECT code_hash FROM customer_password_resets WHERE email=$1 AND expires_at>now() AND attempts<5', [email]);
       if (!reset) throw 401;
       const suppliedHash = createHmac('sha256', customerPasswordSecret).update('password-reset:' + code).digest('hex');
