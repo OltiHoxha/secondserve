@@ -191,7 +191,11 @@ function App() {
     addEventListener('offers', soon);
     return () => { clearInterval(timer); removeEventListener('offers', soon); };
   }, []);
-  useEffect(() => { try { return scene(canvas.current!); } catch { canvas.current!.hidden = true; } }, []);
+  useEffect(() => {
+    const element = canvas.current;
+    if (!element) return;
+    try { return scene(element); } catch { element.hidden = true; }
+  }, []);
   useEffect(() => {
     const io = new IntersectionObserver(es => es.forEach(e => e.isIntersecting && e.target.classList.add('seen')), { threshold: 0 });
     document.querySelectorAll('.reveal').forEach(el => io.observe(el)); return () => io.disconnect();
