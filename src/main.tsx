@@ -237,6 +237,7 @@ function App() {
         <a href="#account" onClick={() => setMobileMenuOpen(false)}>My account</a>
         <a href="#shop" onClick={() => setMobileMenuOpen(false)}>For shops</a>
         <a href="#admin" onClick={() => setMobileMenuOpen(false)}>Admin</a>
+        <a href="/legal" onClick={() => setMobileMenuOpen(false)}>Legal</a>
       </div>
     </nav>
     <header><canvas ref={canvas} aria-hidden="true" /><h1>Good food.<br />Second chance.</h1><p>Reserve today’s unsold food from shops near you, before it gets thrown away.</p><a className="cta" href="#food">See what’s left</a></header>
