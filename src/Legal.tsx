@@ -1,5 +1,3 @@
-import React from 'react';
-
 export function Legal() {
   return <section id="legal" className="legal-section">
     <div className="legal-heading"><span className="eyebrow">THE IMPORTANT DETAILS</span><h2>Clear rules.<br/>Less waste.</h2><p>How Resqo works, what data it uses, and what shops and customers agree to.</p></div>
