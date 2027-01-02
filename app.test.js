@@ -71,6 +71,10 @@ test('email verification protects customer, shop and admin logins; remembered de
       country: 'XK', city: 'Pristina', address: 'Rr. B 1'
     }, adminCookie);
     assert.equal(created.status, 200);
+    const hostileShopName = "Shop'); DROP TABLE offers; --";
+    assert.equal((await post('createShop', { name: hostileShopName, password: shopPassword, country: 'XK', city: 'Pristina', address: 'Test 2' }, adminCookie)).status, 200);
+    assert.equal((await db.q('SELECT name FROM shop_accounts WHERE name=$1', [hostileShopName]))[0].name, hostileShopName);
+    assert.equal((await db.q('SELECT count(*)::int AS n FROM offers'))[0].n, 0);
 
     const shopLogin = await post('login', { role: 'shop', name: 'Furra', password: shopPassword });
     assert.equal(shopLogin.status, 200);
@@ -85,6 +89,10 @@ test('email verification protects customer, shop and admin logins; remembered de
     assert.equal((await post('publish', listing, shopCookie)).status, 200);
     assert.equal((await post('deleteMyOffer', { id: 1 }, shopCookie)).status, 200);
     assert.equal((await post('publish', listing, shopCookie)).status, 200);
+    const clothing = { itemType: 'clothing', itemCondition: 'defective', conditionNotes: 'Small tear on sleeve', title: 'Jacket', about: 'Warm jacket with disclosed defect.', price: '8', originalPrice: '20', count: '1', minutes: '60' };
+    assert.equal((await post('publish', clothing, shopCookie)).status, 200);
+    const publicOffers = await (await fetch(base + 'offers')).json();
+    assert.ok(publicOffers.offers.some(offer => offer.title === 'Jacket' && offer.item_type === 'clothing' && offer.item_condition === 'defective' && offer.condition_notes === 'Small tear on sleeve'));
     assert.equal((await post('reserve', { id: 2 })).status, 401);
 
     assert.equal((await post('registerCustomer', { email: 'bad@example.com', password: 'short7!', confirmPassword: 'short7!' })).status, 400);
@@ -143,9 +151,11 @@ test('email verification protects customer, shop and admin logins; remembered de
     assert.equal((await post('adminOffers', {}, shopCookie)).status, 401);
     assert.equal((await post('adminOffers', {}, adminCookie)).status, 200);
     const offers = (await (await post('adminOffers', {}, adminCookie)).json()).offers;
-    assert.equal(offers.length, 1);
-    assert.equal((await post('deleteOffer', { id: offers[0].id }, shopCookie)).status, 401);
-    assert.equal((await post('deleteOffer', { id: offers[0].id }, adminCookie)).status, 200);
+    assert.equal(offers.length, 2);
+    for (const offer of offers) {
+      assert.equal((await post('deleteOffer', { id: offer.id }, shopCookie)).status, 401);
+      assert.equal((await post('deleteOffer', { id: offer.id }, adminCookie)).status, 200);
+    }
 
     const crossSite = await fetch(base + 'me', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://attacker.example' }, body: '{}' });
     assert.equal(crossSite.status, 403);
