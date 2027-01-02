@@ -71,9 +71,12 @@ export async function openDb(url = process.env.DATABASE_URL, dir = 'data') {
       role text NOT NULL CHECK (role IN ('admin', 'shop', 'customer')),
       shop_id int REFERENCES shop_accounts(id) ON DELETE CASCADE,
       customer_id int REFERENCES customer_accounts(id) ON DELETE CASCADE,
+      admin_password_hash text,
       expires_at timestamptz NOT NULL,
       created_at timestamptz NOT NULL DEFAULT now()
     )`,
+
+    `ALTER TABLE sessions ADD COLUMN IF NOT EXISTS admin_password_hash text`,
 
     `CREATE TABLE IF NOT EXISTS claims (
       code text PRIMARY KEY,
