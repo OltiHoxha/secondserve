@@ -17,6 +17,25 @@ const deviceCookieName = 'resqo_device';
 const sessionDays = 7;
 const trustedDeviceDays = 30;
 
+function endOfLocalDay(now, timeZone) {
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+  });
+  const parts = Object.fromEntries(formatter.formatToParts(now).map(part => [part.type, part.value]));
+  const nextDay = new Date(Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day) + 1));
+  const targetWallTime = Date.UTC(nextDay.getUTCFullYear(), nextDay.getUTCMonth(), nextDay.getUTCDate());
+  let instant = targetWallTime;
+  for (let i = 0; i < 4; i++) {
+    const local = Object.fromEntries(formatter.formatToParts(new Date(instant)).map(part => [part.type, part.value]));
+    const represented = Date.UTC(Number(local.year), Number(local.month) - 1, Number(local.day), Number(local.hour), Number(local.minute), Number(local.second));
+    const correction = represented - instant;
+    if (!correction) break;
+    instant -= correction;
+  }
+  return new Date(instant);
+}
+
 export function createHandler(db, { adminPassword, adminEmail, customerPasswordSecret, smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom, key, fetchFn = fetch, sendEmailFn = sendSmtpEmail }) {
   const sendMail = (to, subject, code, purpose) => sendEmailFn({ host:smtpHost, port:smtpPort, user:smtpUser, pass:smtpPass, from:smtpFrom, to, subject, text:'Your Resqo ' + purpose + ' code is ' + code + '. It expires in 3 minutes. If you did not request this, ignore this email.', html:'<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#14251b"><h2>' + (purpose === 'email verification' ? 'Verify your Resqo email' : purpose === 'login verification' ? 'Verify your Resqo login' : 'Reset your Resqo password') + '</h2><p>Enter this verification code in Resqo:</p><p style="font-size:32px;font-weight:bold;letter-spacing:8px">' + code + '</p><p>This code expires in 3 minutes.</p><p>If you did not request this, ignore this email.</p></div>' });
   let lastRateLimitCleanup = 0;
@@ -431,7 +450,7 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
       await limit('customer-reservations:' + account.customer_id, 60, 600);
       await db.q('DELETE FROM claims WHERE expires_at <= now()');
       await db.q('DELETE FROM offers WHERE deleted_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM claims WHERE claims.offer=offers.id)');
-      return { reservations: await db.q(`SELECT c.code, c.collected, o.id, o.shop, o.title, o.address, o.city, o.until, c.expires_at FROM claims c JOIN offers o ON o.id=c.offer WHERE c.customer_id=$1 AND c.expires_at>now() ORDER BY c.created_at DESC LIMIT 200`, [account.customer_id]) };
+      return { reservations: await db.q(`SELECT c.code, c.collected, o.id, o.shop, o.title, o.address, o.city, o.until, c.expires_at, c.time_zone FROM claims c JOIN offers o ON o.id=c.offer WHERE c.customer_id=$1 AND c.expires_at>now() ORDER BY c.created_at DESC LIMIT 200`, [account.customer_id]) };
     },
     cancelReservation: async (b, ip, req) => {
       const account=await session(req,'customer');
@@ -452,10 +471,14 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
       const account = await session(req, 'customer');
       await limit('reserve-customer:' + account.customer_id, 20, 600);
       const offerId=Number(b.id); if(!Number.isSafeInteger(offerId)||offerId<1) throw 400;
+      const timeZone=text(b.timeZone,100);
+      if(!timeZone) throw 400;
+      try { new Intl.DateTimeFormat('en-US',{timeZone}).format(new Date()); } catch { throw 400; }
+      const expiresAt=endOfLocalDay(new Date(),timeZone);
       const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
       const code=Array.from({length:8},()=>chars[randomInt(chars.length)]).join('');
       const [row]=await db.q(`WITH taken AS (UPDATE offers SET left_count=left_count-1 WHERE id=$1 AND left_count>0 AND until>now() AND deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM claims WHERE claims.offer=offers.id AND claims.customer_id=$3) RETURNING id)
-        INSERT INTO claims (code,offer,customer_id) SELECT $2,id,$3 FROM taken RETURNING code`,[offerId,code,account.customer_id]);
+        INSERT INTO claims (code,offer,customer_id,expires_at,time_zone) SELECT $2,id,$3,$4,$5 FROM taken RETURNING code`,[offerId,code,account.customer_id,expiresAt,timeZone]);
       if(!row) throw 409; return row;
     },
     publish: async (b, ip, req) => {
