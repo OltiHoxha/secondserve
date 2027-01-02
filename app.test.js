@@ -49,9 +49,11 @@ test('shop administration, email customer accounts, reservations and password re
     assert.equal((await post('login', { role:'customer', email:'TEST@example.com', password:customerPassword })).status, 200);
     assert.equal((await post('requestPasswordReset', { email:'test@example.com' })).status, 200);
     const resetCode = emailPayload.text.match(/\b\d{6}\b/)[0];
+    assert.equal((await post('verifyPasswordResetCode', { email:'test@example.com', code:resetCode })).status, 200);
     assert.equal((await post('resetCustomerPassword', { email:'test@example.com', code:resetCode, password:customerPassword, confirmPassword:customerPassword })).status, 422);
     const newPassword = 'NewCustomerPass456!';
     assert.equal((await post('resetCustomerPassword', { email:'test@example.com', code:resetCode, password:newPassword, confirmPassword:newPassword })).status, 200);
+    assert.equal((await post('customerReservations', {}, customerCookie)).status, 401);
     assert.equal((await post('login', { role:'customer', email:'test@example.com', password:customerPassword })).status, 401);
     assert.equal((await post('login', { role:'customer', email:'test@example.com', password:newPassword })).status, 200);
     assert.equal((await post('adminOffers', {}, shopCookie)).status, 401);
@@ -61,6 +63,10 @@ test('shop administration, email customer accounts, reservations and password re
     assert.equal(offers.length, 1);
     assert.equal((await post('deleteOffer', { id:offers[0].id }, shopCookie)).status, 401);
     assert.equal((await post('deleteOffer', { id:offers[0].id }, adminCookie)).status, 200);
+    const crossSite = await fetch(base + 'me', { method:'POST', headers:{'content-type':'application/json',origin:'https://attacker.example'}, body:'{}' });
+    assert.equal(crossSite.status, 403);
+    for (let i=0;i<5;i++) assert.equal((await post('login',{role:'admin',password:'wrong-admin-password-123'})).status,401);
+    assert.equal((await post('login',{role:'admin',password:'wrong-admin-password-123'})).status,429);
   } finally {
     app.closeAllConnections();
     await new Promise(resolve => app.close(resolve));
