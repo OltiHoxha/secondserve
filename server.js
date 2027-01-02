@@ -16,7 +16,7 @@ export function createServer(api) {
 }
 if (process.argv[1]?.endsWith('server.js')) {
   try { process.loadEnvFile(); } catch {}
-  const { SHOP_PASSWORD: password, GEMINI_API_KEY: key, PORT: port = 3000 } = process.env;
-  createServer(createHandler(await openDb(), { password, key })).listen(port, '127.0.0.1', () =>
+  const { ADMIN_PASSWORD: adminPassword, GEMINI_API_KEY: key, PORT: port = 3000 } = process.env;
+  createServer(createHandler(await openDb(), { adminPassword, key })).listen(port, '127.0.0.1', () =>
     console.log(`Open http://localhost:${port}` + (password?.length >= 12 ? '' : ' | set SHOP_PASSWORD (12+ characters) to publish')));
 }
