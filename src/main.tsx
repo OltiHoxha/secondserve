@@ -83,11 +83,17 @@ function SixDigitCodeInput({ code, setCode, readOnly = false }: { code: string; 
   useEffect(() => { inputs.current[0]?.focus(); }, []);
   const updateDigit = (index: number, value: string) => {
     const digits = code.split('');
-    const next = value.replace(/\D/g, '').slice(-1);
-    if (next) digits[index] = next;
+    const entered = value.replace(/\D/g, '').slice(0, 6 - index);
+    if (entered.length > 1) {
+      entered.split('').forEach((digit, offset) => { digits[index + offset] = digit; });
+      setCode(digits.join('').slice(0, 6));
+      inputs.current[Math.min(index + entered.length, 5)]?.focus();
+      return;
+    }
+    if (entered) digits[index] = entered;
     else digits.splice(index, 1);
     setCode(digits.join('').slice(0, 6));
-    if (next && index < 5) inputs.current[index + 1]?.focus();
+    if (entered && index < 5) inputs.current[index + 1]?.focus();
   };
   return <fieldset className="code-fieldset">
     <legend>Six-digit verification code</legend>
@@ -99,7 +105,7 @@ function SixDigitCodeInput({ code, setCode, readOnly = false }: { code: string; 
         type="text"
         inputMode="numeric"
         pattern="[0-9]*"
-        maxLength={1}
+        maxLength={index === 0 ? 6 : 1}
         value={code[index] || ''}
         readOnly={readOnly}
         required={index === 0}
