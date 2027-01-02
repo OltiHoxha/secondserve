@@ -5,10 +5,15 @@ import { Dropdown, usePlaces } from './Dropdown';
 import './style.css';
 
 type Listing = { id: number; shop: string; country: string; city: string; address: string; has_photo: boolean; title: string; about: string; allergens: string; price: number; left_count: number; until: string };
-const ERRORS: Record<number, string> = { 401: 'Wrong shop password.', 402: 'Your subscription has ended.', 404: 'Code not found or already used.', 413: 'That photo is too big.', 415: 'That photo could not be used.', 409: 'That one is gone.', 429: 'Too many tries. Wait ten minutes.', 503: 'This is not set up yet. Check the server settings.' };
+const ERRORS: Record<number, string> = { 401: 'Wrong shop password.', 402: 'Your subscription has ended.', 404: 'Code not found or already used.', 413: 'That photo is too big.', 415: 'That photo could not be used.', 409: 'That one is gone.', 429: 'Too many requests. Please wait before trying again.', 503: 'This is not set up yet. Check the server settings.' };
 async function api(action: string, body: object) {
   const res = await fetch('/api/' + action, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
-  if (!res?.ok) throw new Error(ERRORS[res?.status ?? 0] ?? 'That did not work. Check the fields and try again.');
+  if (!res?.ok) {
+    const data = await res.json().catch(() => ({}));
+    const error = new Error(ERRORS[res.status] ?? 'That did not work. Check the fields and try again.') as Error & { status?: number; code?: string; retryAfter?: number };
+    Object.assign(error, { status: res.status, ...data });
+    throw error;
+  }
   return res.json();
 }
 function tilt(e: PointerEvent<HTMLElement>) {
@@ -39,11 +44,16 @@ function Card({ l }: { l: Listing }) {
 
 function Shop() {
   const empty = { password: '', shop: '', country: '', city: '', address: '', photo: '', title: '', about: '', allergens: '', price: '', count: '', minutes: '', code: '' };
-  const [f, set] = useState(empty), [msg, say] = useState(''), [busy, wait] = useState(false);
+  const [f, set] = useState(empty), [msg, say] = useState(''), [busy, wait] = useState(false), [lockSeconds, setLockSeconds] = useState(0);
+  useEffect(() => {
+    if (lockSeconds <= 0) return;
+    const timer = window.setInterval(() => setLockSeconds(s => Math.max(0, s - 1)), 1000);
+    return () => window.clearInterval(timer);
+  }, [lockSeconds > 0]);
   const { countries, cities } = usePlaces(f.country);
   const field = (name: keyof typeof empty, label: string, type = 'text') =>
     <label>{label}<input type={type} step={name === 'price' ? '0.01' : undefined} value={f[name]} onChange={e => set({ ...f, [name]: e.target.value })} /></label>;
-  const run = async (fn: () => Promise<string>) => { wait(true); try { say(await fn()); } catch (e) { say((e as Error).message); } wait(false); };
+  const run = async (fn: () => Promise<string>) => { wait(true); try { say(await fn()); } catch (e) { const error = e as Error & { code?: string; retryAfter?: number }; if (error.code === 'SHOP_LOCKED') setLockSeconds(error.retryAfter ?? 30); say(error.message); } finally { wait(false); } };
   const publish = (e: FormEvent) => { e.preventDefault(); run(async () => { if (!f.country || !f.city) throw new Error('Choose a country and a city.'); await api('publish', f); set({ ...empty, password: f.password, shop: f.shop, country: f.country, city: f.city, address: f.address }); (e.target as HTMLFormElement).reset(); window.dispatchEvent(new Event('offers')); return 'Your food is live.'; }); };
   return <form onSubmit={publish}>
     {field('password', 'Shop password', 'password')}{field('shop', 'Shop name')}<Dropdown label="Country" options={countries} value={f.country} onChange={country => set(x => ({ ...x, country, city: '' }))} />
@@ -56,7 +66,7 @@ function Shop() {
     <button type="button" onClick={() => run(async () => { const { about } = await api('describe', f); set(x => ({ ...x, about })); return 'Read the draft before publishing.'; })}>Write it with AI</button>
     <button disabled={busy}>Publish</button>{field('code', 'Customer pickup code')}
     <button type="button" onClick={() => run(async () => { await api('collect', f); return 'Collected. One meal saved.'; })}>Confirm pickup</button>
-    <p role="status">{msg}</p></form>;
+    <p role="status" aria-live="polite">{lockSeconds > 0 ? `Too many incorrect passwords. Try again in ${lockSeconds} second${lockSeconds === 1 ? '' : 's'}.` : msg}</p></form>;
 }
 
 function App() {
