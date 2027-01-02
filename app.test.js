@@ -27,7 +27,7 @@ test('shop administration, email customer accounts, reservations and password re
     const shopLogin = await post('login', { role:'shop', name:'Furra', password:shopPassword });
     assert.equal(shopLogin.status, 200);
     const shopCookie = shopLogin.headers.get('set-cookie').split(';')[0];
-    const listing = { title:'Bread', about:'Fresh.', allergens:'gluten', price:'2', count:'1', minutes:'20' };
+    const listing = { title:'Bread', about:'Fresh.', allergens:'gluten', price:'2', count:'2', minutes:'20' };
     assert.equal((await post('publish', listing, shopCookie)).status, 200);
     assert.equal((await post('reserve', { id: 1 })).status, 401);
     const customerPassword = 'CustomerPass123!';
@@ -41,6 +41,7 @@ test('shop administration, email customer accounts, reservations and password re
     assert.equal(verified.status, 200);
     const customerCookie = verified.headers.get('set-cookie').split(';')[0];
     assert.equal((await post('reserve', { id: 1 }, customerCookie)).status, 200);
+    assert.equal((await post('reserve', { id: 1 }, customerCookie)).status, 409);
     const customerReservations = await post('customerReservations', {}, customerCookie);
     assert.equal(customerReservations.status, 200);
     assert.equal((await customerReservations.json()).reservations.length, 1);
