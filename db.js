@@ -121,7 +121,17 @@ export async function openDb(url = process.env.DATABASE_URL, dir = 'data') {
       who text PRIMARY KEY,
       window_start timestamptz NOT NULL DEFAULT now(),
       hits int NOT NULL DEFAULT 0
-    )`
+    )`,
+    `CREATE INDEX IF NOT EXISTS offers_until_idx ON offers (until)`,
+    `CREATE INDEX IF NOT EXISTS offers_shop_until_idx ON offers (shop, until DESC)`,
+    `CREATE INDEX IF NOT EXISTS claims_customer_created_idx ON claims (customer_id, created_at DESC)`,
+    `CREATE INDEX IF NOT EXISTS claims_offer_idx ON claims (offer)`,
+    `CREATE INDEX IF NOT EXISTS claims_collected_idx ON claims (collected) WHERE collected=true`,
+    `CREATE INDEX IF NOT EXISTS sessions_expires_idx ON sessions (expires_at)`,
+    `CREATE INDEX IF NOT EXISTS pending_registrations_expires_idx ON pending_customer_registrations (expires_at)`,
+    `CREATE INDEX IF NOT EXISTS password_resets_expires_idx ON customer_password_resets (expires_at)`,
+    `CREATE INDEX IF NOT EXISTS rate_limits_window_idx ON rate_limits (window_start)`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS shop_accounts_name_lower_idx ON shop_accounts (lower(name))`
   ]) {
     await query(sql);
   }
