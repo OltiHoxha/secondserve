@@ -74,7 +74,6 @@ test('email verification protects customer, shop and admin logins; remembered de
     assert.equal(shopLogin.status, 200);
     assert.equal((await shopLogin.json()).verificationRequired, undefined);
     const shopCookie = sessionCookie(shopLogin);
-    console.log('shop login debug', { shopCookie, cookies: cookieHeader(shopLogin), sessions: await db.q('SELECT role,shop_id,mfa_verified,expires_at FROM sessions') });
     assert.ok(shopCookie.startsWith('resqo_session='));
 
     const listing = { title: 'Bread', about: 'Fresh.', allergens: 'gluten', price: '2', count: '2', minutes: '20' };
@@ -92,8 +91,8 @@ test('email verification protects customer, shop and admin logins; remembered de
     const verified = await post('verifyCustomerRegistration', { email: 'test@example.com', code: registrationCode });
     assert.equal(verified.status, 200);
     const customerCookie = sessionCookie(verified);
-    assert.equal((await post('reserve', { id: 1 }, customerCookie)).status, 200);
-    assert.equal((await post('reserve', { id: 1 }, customerCookie)).status, 409);
+    assert.equal((await post('reserve', { id: 2 }, customerCookie)).status, 200);
+    assert.equal((await post('reserve', { id: 2 }, customerCookie)).status, 409);
     const customerReservations = await post('customerReservations', {}, customerCookie);
     assert.equal(customerReservations.status, 200);
     assert.equal((await customerReservations.json()).reservations.length, 1);
@@ -192,7 +191,6 @@ test('customer and shop account deletion removes related data and restores uncol
     const shopLogin = await loginAndVerify({ role: 'shop', name: 'Deletion Test Shop', password: 'ShopPassword123!' });
     assert.equal(shopLogin.status, 200);
     const shopCookie = sessionCookie(shopLogin);
-    console.log('deletion shop login debug', { shopCookie, cookies: cookieHeader(shopLogin), sessions: await db.q('SELECT role,shop_id,mfa_verified,expires_at FROM sessions') });
 
     assert.equal((await post('publish', {
       title: 'Test bread', about: 'Fresh bread', allergens: 'gluten',
