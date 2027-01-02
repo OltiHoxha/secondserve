@@ -163,11 +163,10 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
       const username = text(b.name, 60);
       if (!username || typeof b.password !== 'string' || b.password.length < 12 || b.password.length > 200) throw 400;
       await limit('shop-login-name:' + username.toLowerCase(), 10, 600);
-      const [account] = await db.q('SELECT id, password_hash, email FROM shop_accounts WHERE lower(name)=lower($1) AND active=true', [username]);
+      const [account] = await db.q('SELECT id, password_hash FROM shop_accounts WHERE lower(name)=lower($1) AND active=true', [username]);
       if (!account || !(await verifyPassword(b.password, account.password_hash))) { await limit('bad-shop-login:' + ip, 5, 600); throw 401; }
-      if (!account.email) throw 428;
-      if (await hasTrustedDevice(req, 'shop', account.id, null)) { await issueSession(res, 'shop', account.id); return { role:'shop' }; }
-      return startLoginVerification(ip, 'shop', account.email, account.id, null);
+      await issueSession(res, 'shop', account.id);
+      return { role:'shop' };
     },
     verifyLogin: async (b, ip, req, res) => {
       await limit('login-verify-ip:' + ip, 10, 600);
@@ -368,17 +367,17 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
     createShop: async (b, ip, req) => {
       await session(req, 'admin');
       await limit('create-shop:' + ip, 20, 600);
-      const name=text(b.name,60), email=text(b.email,254)?.toLowerCase(), country=Object.hasOwn(countries,b.country)?b.country:null, city=text(b.city,100), address=text(b.address,120);
-      if (!name || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !country || !city || !address || typeof b.password!=='string' || b.password.length<12 || b.password.length>200) throw 400;
+      const name=text(b.name,60), country=Object.hasOwn(countries,b.country)?b.country:null, city=text(b.city,100), address=text(b.address,120);
+      if (!name || !country || !city || !address || typeof b.password!=='string' || b.password.length<12 || b.password.length>200) throw 400;
       const [existing]=await db.q('SELECT id FROM shop_accounts WHERE lower(name)=lower($1)',[name]);
       if(existing) throw 409;
-      await db.q('INSERT INTO shop_accounts (name,password_hash,country,city,address,email) VALUES ($1,$2,$3,$4,$5,$6)',[name,await passwordHash(b.password),country,city,address,email]);
+      await db.q('INSERT INTO shop_accounts (name,password_hash,country,city,address) VALUES ($1,$2,$3,$4,$5)',[name,await passwordHash(b.password),country,city,address]);
       return {};
     },
     adminShops: async (b, ip, req) => {
       await session(req,'admin');
       await limit('admin-list-shops:' + ip, 60, 600);
-      return { shops: await db.q('SELECT id,name,country,city,address,email,active,created_at FROM shop_accounts ORDER BY name LIMIT 500') };
+      return { shops: await db.q('SELECT id,name,country,city,address,active,created_at FROM shop_accounts ORDER BY name LIMIT 500') };
     },
     setShopActive: async (b, ip, req) => {
       await session(req,'admin');
@@ -399,21 +398,10 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
       await db.q('DELETE FROM trusted_devices WHERE shop_id=$1',[id]);
       return {};
     },
-    setShopEmail: async (b, ip, req) => {
-      await session(req,'admin');
-      await limit('admin-shop-email:' + ip, 20, 600);
-      const id=Number(b.id), email=text(b.email,254)?.toLowerCase();
-      if(!Number.isSafeInteger(id)||id<1||!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw 400;
-      const [updated]=await db.q('UPDATE shop_accounts SET email=$2 WHERE id=$1 RETURNING id',[id,email]);
-      if(!updated) throw 404;
-      await db.q('DELETE FROM trusted_devices WHERE shop_id=$1',[id]);
-      await db.q('DELETE FROM sessions WHERE shop_id=$1',[id]);
-      return {};
-    },
     myOffers: async (b, ip, req) => {
       const account = await session(req, 'shop');
       await limit('shop-list-offers:' + account.shop_id, 60, 600);
-      return { offers: await db.q('SELECT id,title,price::float,left_count,until FROM offers WHERE shop=$1 AND until>now() ORDER BY until DESC LIMIT 100', [account.name]) };
+      return { offers: await db.q('SELECT id,title,price::float,left_count,until FROM offers WHERE shop=$1 ORDER BY until DESC LIMIT 100', [account.name]) };
     },
     deleteMyOffer: async (b, ip, req) => {
       const account = await session(req, 'shop');
