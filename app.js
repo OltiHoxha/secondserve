@@ -81,6 +81,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       }
       const username = text(b.name, 60);
       if (!username || typeof b.password !== 'string' || b.password.length < 12 || b.password.length > 200) throw 400;
+      await limit('shop-login-name:' + username.toLowerCase(), 10, 600);
       const [account] = await db.q('SELECT id, password_hash FROM shop_accounts WHERE lower(name)=lower($1) AND active=true', [username]);
       if (!account || !(await verifyPassword(b.password, account.password_hash))) { await limit('bad-shop-login:' + ip, 5, 600); throw 401; }
       await issueSession(res, 'shop', account.id);
@@ -213,17 +214,20 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
     },
     setShopActive: async (b, ip, req) => {
       await session(req,'admin');
-      if(!Number.isInteger(Number(b.id))) throw 400;
-      await db.q('UPDATE shop_accounts SET active=$2 WHERE id=$1',[Number(b.id),!!b.active]);
+      await limit('admin-shop-change:' + ip, 30, 600);
+      if(!Number.isSafeInteger(Number(b.id)) || Number(b.id)<1 || typeof b.active!=='boolean') throw 400;
+      await db.q('UPDATE shop_accounts SET active=$2 WHERE id=$1',[Number(b.id),b.active]);
       if(!b.active) await db.q('DELETE FROM sessions WHERE shop_id=$1',[Number(b.id)]);
       return {};
     },
     myOffers: async (b, ip, req) => {
       const account = await session(req, 'shop');
-      return { offers: await db.q('SELECT id,title,price::float,left_count,until FROM offers WHERE shop=$1 AND until>now() ORDER BY until DESC', [account.name]) };
+      await limit('shop-list-offers:' + account.shop_id, 60, 600);
+      return { offers: await db.q('SELECT id,title,price::float,left_count,until FROM offers WHERE shop=$1 AND until>now() ORDER BY until DESC LIMIT 100', [account.name]) };
     },
     deleteMyOffer: async (b, ip, req) => {
       const account = await session(req, 'shop');
+      await limit('shop-delete-listing:' + account.shop_id, 30, 600);
       const id = Number(b.id);
       if (!Number.isInteger(id) || id < 1) throw 400;
       const [owned] = await db.q('SELECT id FROM offers WHERE id=$1 AND shop=$2', [id, account.name]);
@@ -239,7 +243,8 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
     },
     deleteOffer: async (b, ip, req) => {
       await session(req,'admin');
-      const id=Number(b.id); if(!Number.isInteger(id)||id<1) throw 400;
+      await limit('admin-delete-listing:' + ip, 30, 600);
+      const id=Number(b.id); if(!Number.isSafeInteger(id)||id<1) throw 400;
       await db.q('DELETE FROM claims WHERE offer=$1',[id]);
       const rows=await db.q('DELETE FROM offers WHERE id=$1 RETURNING id',[id]);
       if(!rows.length) throw 404;
@@ -265,7 +270,8 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       const v=[account.name,account.country,account.city,account.address,text(b.title,60),text(b.about,200),text(b.allergens,100)];
       const price=Number(b.price),n=Number(b.count),minutes=Number(b.minutes);
       if(v.includes(null)||b.price===''||!(price>=0&&price<1000000)||!Number.isInteger(n)||n<1||n>50||!Number.isInteger(minutes)||minutes<5||minutes>1440) throw 400;
-      const photo=b.photo?Buffer.from(String(b.photo),'base64'):null;
+      if (b.photo && (typeof b.photo!=='string' || b.photo.length>540000 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(b.photo))) throw 415;
+      const photo=b.photo?Buffer.from(b.photo,'base64'):null;
       if(photo&&(photo.length>400000||photo.subarray(0,3).toString('hex')!=='ffd8ff')) throw 415;
       await db.q(`INSERT INTO offers (shop,country,city,address,title,about,allergens,price,left_count,until,photo)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,now()+make_interval(mins=>$10),$11)`,[...v,price,n,minutes,photo]);
@@ -294,7 +300,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
     }
   };
   return async function handler(req,res) {
-    const send=(status,data)=>{res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(data));};
+    const send=(status,data)=>{res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer',...(status===429?{'retry-after':'60'}:{})});res.end(JSON.stringify(data));};
     try {
       const url=new URL(req.url,'http://x');
       const parts=url.pathname.split('/').filter(Boolean);
