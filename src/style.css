@@ -17,7 +17,7 @@ header{position:relative;isolation:isolate;min-height:min(850px,100svh);display:
 header:after{content:"";position:absolute;z-index:-1;width:min(60vw,780px);aspect-ratio:1;border:1px solid #d6f36a25;border-radius:50%;right:-12vw;top:12%;box-shadow:0 0 0 50px #d6f36a08,0 0 0 110px #d6f36a06}
 canvas{position:absolute;inset:0;width:100%;height:88%;z-index:-1;opacity:.62;pointer-events:none}
 h1,h2,h3,header p,.cta{position:relative;margin:0}
-h1{max-width:950px;font-size:clamp(4rem,11vw,9.5rem);line-height:.88;letter-spacing:-.085em;font-weight:850}
+h1{max-width:760px;font-size:clamp(3.1rem,8vw,6.8rem);line-height:.94;letter-spacing:-.075em;font-weight:850;text-wrap:balance}
 header p{max-width:490px;margin:30px 0 28px;color:#e0f1e7;font-size:clamp(1.05rem,2vw,1.25rem)}
 .cta,button{display:inline-flex;justify-content:center;align-items:center;gap:8px;background:var(--coral);color:#2a211c;border:0;border-radius:999px;padding:13px 23px;font:700 .96rem/1.2 system-ui,sans-serif;font-family:inherit;cursor:pointer;transition:transform .2s,box-shadow .2s,background .2s}
 .cta{box-shadow:0 10px 30px #ff765b40}
@@ -111,8 +111,9 @@ footer a{color:#24784f;font-weight:650}
   nav b{font-size:1.15rem}
   nav a{font-size:.76rem}
   nav .fine{display:none}
-  header{min-height:88svh;padding:140px 7vw 80px}
-  h1{font-size:clamp(3.6rem,16vw,6.5rem)}
+  header{min-height:78svh;min-height:78dvh;padding:clamp(112px,16vw,150px) 7vw 72px}
+  h1{max-width:650px;font-size:clamp(2.9rem,9.5vw,5rem);line-height:.98}
+  header p{max-width:520px;margin:22px 0;font-size:1rem}
   section{padding:72px 6vw}
   .steps{margin:0 3vw;padding:28px;border-radius:24px}
   .legal-grid{grid-template-columns:1fr}
@@ -120,6 +121,9 @@ footer a{color:#24784f;font-weight:650}
   .access-panel{padding:22px;border-radius:22px}
 }
 @media(max-width:420px){
+  header{min-height:76svh;min-height:76dvh;padding:132px 6vw 64px}
+  h1{font-size:clamp(2.55rem,10.2vw,3.5rem);letter-spacing:-.065em}
+  header p{font-size:.94rem}
   nav{gap:8px}
   nav a{font-size:.69rem}
   header{padding-top:155px}
@@ -228,3 +232,8 @@ select{width:100%;min-width:0;padding:13px 15px;border:1px solid #d3ded4;border-
 .filters .drop{position:relative;z-index:1;min-width:0}
 .filters .drop.open,.filters .drop:focus-within{z-index:60}
 .filters .panel{z-index:70;max-height:min(360px,60vh);overflow:auto}
+
+
+/* Compact, fluid hero typography across tablets and phones. */
+@media (min-width:761px) and (max-width:1100px){header{padding:132px 7vw 84px}h1{max-width:680px;font-size:clamp(3.8rem,8vw,5.8rem)}section{padding-left:6vw;padding-right:6vw}}
+@media(max-width:760px){header{overflow:hidden}header .cta{min-height:46px}.pickup-announcement{font-size:.88rem}}
