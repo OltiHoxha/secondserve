@@ -13,7 +13,7 @@ test('shop administration, email customer accounts, reservations and password re
     emailPayload = JSON.parse(options.body);
     return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
   };
-  const app = createServer(createHandler(db, { adminPassword, customerPasswordSecret: 'c'.repeat(64), resendApiKey: 're_test', resendFromEmail: 'Resqo <onboarding@resend.dev>', fetchFn })).listen(0);
+  const app = createServer(createHandler(db, { adminPassword, customerPasswordSecret: 'c'.repeat(64), smtpUser:'test@gmail.com', smtpPass:'app-password', smtpFrom:'Resqo <test@gmail.com>', sendEmailFn: async payload => { emailPayload = payload; } })).listen(0);
   await new Promise(resolve => app.once('listening', resolve));
   const base = 'http://127.0.0.1:' + app.address().port + '/api/';
   const post = (action, body, cookie) => fetch(base + action, { method: 'POST', headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body) });
@@ -33,9 +33,13 @@ test('shop administration, email customer accounts, reservations and password re
     const customerPassword = 'CustomerPass123!';
     assert.equal((await post('registerCustomer', { email:'bad@example.com', password:'short7!', confirmPassword:'short7!' })).status, 400);
     assert.equal((await post('registerCustomer', { email:'mismatch@example.com', password:customerPassword, confirmPassword:'DifferentPass123!' })).status, 400);
-    const registered = await post('registerCustomer', { email:'test@example.com', password:customerPassword, confirmPassword:customerPassword });
+    const registered = await post('registerCustomer', { name:'Test Customer', email:'test@example.com', password:customerPassword, confirmPassword:customerPassword });
     assert.equal(registered.status, 200);
-    const customerCookie = registered.headers.get('set-cookie').split(';')[0];
+    assert.equal((await registered.json()).verificationRequired, true);
+    const registrationCode = emailPayload.text.match(/\\b\\d{6}\\b/)[0];
+    const verified = await post('verifyCustomerRegistration', { email:'test@example.com', code:registrationCode });
+    assert.equal(verified.status, 200);
+    const customerCookie = verified.headers.get('set-cookie').split(';')[0];
     assert.equal((await post('reserve', { id: 1 }, customerCookie)).status, 200);
     const customerReservations = await post('customerReservations', {}, customerCookie);
     assert.equal(customerReservations.status, 200);
