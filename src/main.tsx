@@ -5,7 +5,7 @@ import { Dropdown, usePlaces } from './Dropdown';
 import { Legal } from './Legal';
 import './style.css';
 
-type Listing = { id: number; shop: string; country: string; city: string; address: string; has_photo: boolean; title: string; about: string; allergens: string; price: number; left_count: number; until: string };
+type Listing = { id: number; shop: string; country: string; city: string; address: string; has_photo: boolean; title: string; about: string; allergens: string; price: number; original_price: number | null; left_count: number; until: string };
 type SavedReservation = { id: number; code: string; shop: string; title: string; address: string; city: string; until: string; expires_at: string; time_zone: string; collected: boolean };
 type CustomerAccount = { email: string; name: string };
 
@@ -51,7 +51,7 @@ function Card({ l, customer, onReserved }: { l: Listing; customer: boolean; onRe
   }
   return <article onPointerMove={tilt} onPointerLeave={e => (e.currentTarget.style.transform = '')}>
     {l.has_photo && <img src={`/api/photo?id=${l.id}`} alt={l.title} width="400" height="300" loading="lazy" />}<small>{l.shop}<br />{l.address}, {l.city}, {new Intl.DisplayNames(['en'], { type: 'region' }).of(l.country)}</small><span className="pickup-tag">PICKUP ONLY</span><h3>{l.title}</h3><p>{l.about}</p><p className="fine">Allergens: {l.allergens}</p>
-    <p className="price">€{l.price.toFixed(2)} <span>{l.left_count} left, ends at {new Date(l.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></p>
+    <p className="price"><span className="current-price">€{l.price.toFixed(2)}</span>{l.original_price != null && l.original_price > l.price && <><del className="original-price">€{l.original_price.toFixed(2)}</del><span className="discount-badge">{Math.round((1 - l.price / l.original_price) * 100)}% OFF</span></>}<span className="price-meta">{l.left_count} left, ends at {new Date(l.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></p>
     <button onClick={reserve} disabled={busy || !l.left_count}>{l.left_count ? 'Reserve one' : 'All taken'}</button>
     {msg && <p role="status"><b>{msg}</b></p>}</article>;
 }
@@ -190,14 +190,14 @@ function Shop() {
   const [account,setAccount]=useState<{name:string;country:string;city:string;address:string}|null>(null),[confirmDelete,setConfirmDelete]=useState(false);
   const [name,setName]=useState(''),[password,setPassword]=useState(''),[pickupCode,setPickupCode]=useState('');
   const [deleteOfferId,setDeleteOfferId]=useState<number|null>(null);
-  const [f,set]=useState({title:'',about:'',allergens:'',price:'',count:'',minutes:'',photo:''});
+  const [f,set]=useState({title:'',about:'',allergens:'',originalPrice:'',price:'',count:'',minutes:'',photo:''});
   const [msg,say]=useState(''),[busy,wait]=useState(false),[myOffers,setMyOffers]=useState<any[]>([]);
   const refreshOffers=async()=>{const result=await api('myOffers',{});setMyOffers(result.offers);};
   useEffect(()=>{api('me',{}).then(async r=>{if(r.role==='shop'){setAccount(r.shop);await refreshOffers();}}).catch(()=>{});},[]);
   const run=async(fn:()=>Promise<string>)=>{wait(true);try{say(await fn())}catch(e){say((e as Error).message)}finally{wait(false)}};
   const login=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('login',{role:'shop',name,password});const me=await api('me',{});setAccount(me.shop);await refreshOffers();setPassword('');return 'Welcome, '+me.shop.name+'.';})};
   const deleteListing=()=>{if(deleteOfferId===null)return;run(async()=>{await api('deleteMyOffer',{id:deleteOfferId});setDeleteOfferId(null);await refreshOffers();window.dispatchEvent(new Event('offers'));return 'Your listing was deleted.';});};
-  const publish=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('publish',f);await refreshOffers();set({title:'',about:'',allergens:'',price:'',count:'',minutes:'',photo:''});(e.target as HTMLFormElement).reset();window.dispatchEvent(new Event('offers'));return 'Your food is live.';})};
+  const publish=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('publish',f);await refreshOffers();set({title:'',about:'',allergens:'',originalPrice:'',price:'',count:'',minutes:'',photo:''});(e.target as HTMLFormElement).reset();window.dispatchEvent(new Event('offers'));return 'Your food is live.';})};
   const collect=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('collect',{code:pickupCode});setPickupCode('');return 'Collected. One meal saved.';})};
   const logout=()=>run(async()=>{await api('logout',{});setAccount(null);setMyOffers([]);return 'Logged out.';});
   const deleteAccount=()=>setConfirmDelete(true);
@@ -209,16 +209,18 @@ function Shop() {
       <label>What is left?<input value={f.title} onChange={e=>set(x=>({...x,title:e.target.value}))} required maxLength={60}/></label>
       <label>Short description<input value={f.about} onChange={e=>set(x=>({...x,about:e.target.value}))} required maxLength={200}/></label>
       <label>Allergens (write none if none)<input value={f.allergens} onChange={e=>set(x=>({...x,allergens:e.target.value}))} required maxLength={100}/></label>
-      <p className="fine"><strong>Offer a reduced price.</strong> Resqo is for surplus food, so your listing price should be lower than the usual in-store price. Make the discount worthwhile for customers.</p><label>Discounted price in euros<input type="number" min="0" step="0.01" value={f.price} onChange={e=>set(x=>({...x,price:e.target.value}))} required/></label>
+      <p className="fine"><strong>Offer a reduced price.</strong> Resqo is for surplus food, so your listing price should be lower than the usual in-store price. Make the discount worthwhile for customers.</p><label>Original in-store price (€)<input type="number" min="0.01" step="0.01" value={f.originalPrice} onChange={e=>set(x=>({...x,originalPrice:e.target.value}))} required/></label>
+      <label>Discounted Resqo price (€)<input type="number" min="0" step="0.01" value={f.price} onChange={e=>set(x=>({...x,price:e.target.value}))} required/></label>
       <label>Portions<input type="number" min="1" max="50" step="1" value={f.count} onChange={e=>set(x=>({...x,count:e.target.value}))} required/></label>
       <label>Minutes until pickup closes (5 to 1440)<input type="number" min="5" max="1440" step="1" value={f.minutes} onChange={e=>set(x=>({...x,minutes:e.target.value}))} required/></label>
+      {f.originalPrice!==''&&f.price!==''&&Number(f.originalPrice)>Number(f.price)&&<p className="fine">Customer saves €{(Number(f.originalPrice)-Number(f.price)).toFixed(2)} ({Math.round((1-Number(f.price)/Number(f.originalPrice))*100)}% off).</p>}
       {Number(f.minutes)>0&&<p className="fine">Ends at {new Date(Date.now()+Number(f.minutes)*60000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</p>}
       <label>Photo of the food<input type="file" accept="image/*" disabled={busy} onChange={e=>{const file=e.target.files?.[0];set(x=>({...x,photo:''}));if(file)run(async()=>{const photo=await shrink(file);set(x=>({...x,photo}));return 'Photo ready.';});}}/></label>
       {f.photo&&<img className="preview" src={'data:image/jpeg;base64,'+f.photo} alt="Your food preview"/>}
       <button type="button" disabled={busy} onClick={()=>run(async()=>{const result=await api('describe',f);set(x=>({...x,about:result.about}));return 'Read the draft before publishing.';})}>Write it with AI</button>
       <button disabled={busy}>Publish listing</button>
     </form>
-    <h3>Your listings</h3>{myOffers.map(o=>{const expired=new Date(o.until).getTime()<=Date.now();return <article key={o.id} className="shop-listing-card"><b>{o.title}</b><p>{o.left_count} portions · €{Number(o.price).toFixed(2)} · ends {new Date(o.until).toLocaleString()}</p><p className="fine">{expired?'Expired listing':'Active listing'}</p><button type="button" className="danger-action" disabled={busy} onClick={()=>setDeleteOfferId(o.id)}>Delete listing</button></article>;})}{!myOffers.length&&<p className='fine'>You have no listings yet.</p>}<ConfirmDialog open={deleteOfferId!==null} title="Delete this listing?" description="This hides the listing from customers. Any existing reservations remain valid for pickup until 11:59 p.m. Kosovo local time on the day they were made." busy={busy} onCancel={()=>setDeleteOfferId(null)} onConfirm={deleteListing}/>
+    <h3>Your listings</h3>{myOffers.map(o=>{const expired=new Date(o.until).getTime()<=Date.now();return <article key={o.id} className="shop-listing-card"><b>{o.title}</b><p>{o.left_count} portions · <strong>€{Number(o.price).toFixed(2)}</strong>{o.original_price!=null&&<> · <del>€{Number(o.original_price).toFixed(2)}</del> · {Math.round((1-Number(o.price)/Number(o.original_price))*100)}% off</>} · ends {new Date(o.until).toLocaleString()}</p><p className="fine">{expired?'Expired listing':'Active listing'}</p><button type="button" className="danger-action" disabled={busy} onClick={()=>setDeleteOfferId(o.id)}>Delete listing</button></article>;})}{!myOffers.length&&<p className='fine'>You have no listings yet.</p>}<ConfirmDialog open={deleteOfferId!==null} title="Delete this listing?" description="This hides the listing from customers. Any existing reservations remain valid for pickup until 11:59 p.m. Kosovo local time on the day they were made." busy={busy} onCancel={()=>setDeleteOfferId(null)} onConfirm={deleteListing}/>
     <form onSubmit={collect}><h3>Confirm a pickup</h3><p className="fine">Enter the customer's 8-character pickup code.</p><label>Pickup code<input value={pickupCode} onChange={e=>setPickupCode(e.target.value.toUpperCase())} minLength={8} maxLength={8} required autoComplete="off"/></label><button disabled={busy||pickupCode.length!==8}>Confirm pickup</button></form>
     <p role="status" aria-live="polite">{msg}</p>
   </>;
@@ -250,7 +252,7 @@ function Admin() {
       <button disabled={busy}>Create shop</button>
     </form>
     <h3>Shop accounts</h3>{shops.map(s=><article key={s.id} className="admin-shop-card"><b>{s.name}</b><p>{s.address}, {s.city} · {s.active?'Active':'Disabled'}</p><button type="button" disabled={busy} onClick={()=>run(async()=>{await api('setShopActive',{id:s.id,active:!s.active});await refresh();return s.active?'Shop disabled.':'Shop enabled.';})}>{s.active?'Disable':'Enable'} account</button><div className="admin-password-reset"><label>Set a new shop password<PasswordField label="New password (12+ characters)" value={shopPasswords[s.id]||''} onChange={value=>setShopPasswords(current=>({...current,[s.id]:value}))} autoComplete="off" minLength={12} placeholder="Enter a new password"/></label><button type="button" disabled={busy||(shopPasswords[s.id]||'').length<12} onClick={()=>run(async()=>{await api('setShopPassword',{id:s.id,password:shopPasswords[s.id]});setShopPasswords(current=>({...current,[s.id]:''}));return 'Password changed. All existing shop sessions were signed out.';})}>Change password</button></div></article>)}
-    <h3>All listings</h3>{offers.map(o=><article key={o.id}><b>{o.title}</b><p>{o.shop} · {o.address}, {o.city}</p><p className="fine">{o.left_count} portions · {new Date(o.until).toLocaleString()}</p><button type="button" disabled={busy} onClick={()=>{if(confirm('Hide this listing? Any existing reservations remain valid until 11:59 p.m. Kosovo local time on the day they were made.'))run(async()=>{await api('deleteOffer',{id:o.id});await refresh();window.dispatchEvent(new Event('offers'));return 'Listing hidden. Existing reservations remain valid through their reservation day.';});}}>Delete listing</button></article>)}
+    <h3>All listings</h3>{offers.map(o=><article key={o.id}><b>{o.title}</b><p>{o.shop} · {o.address}, {o.city}</p><p className="fine">{o.left_count} portions · €{Number(o.price).toFixed(2)}{o.original_price!=null&&<> (was €{Number(o.original_price).toFixed(2)})</>} · {new Date(o.until).toLocaleString()}</p><button type="button" disabled={busy} onClick={()=>{if(confirm('Hide this listing? Any existing reservations remain valid until 11:59 p.m. Kosovo local time on the day they were made.'))run(async()=>{await api('deleteOffer',{id:o.id});await refresh();window.dispatchEvent(new Event('offers'));return 'Listing hidden. Existing reservations remain valid through their reservation day.';});}}>Delete listing</button></article>)}
     <p role="status" aria-live="polite">{msg}</p>
   </div>;
 }
