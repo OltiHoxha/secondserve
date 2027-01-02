@@ -33,6 +33,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       await db.q('DELETE FROM sessions WHERE expires_at < now()');
       await db.q("DELETE FROM pending_customer_registrations WHERE expires_at < now()");
       await db.q("DELETE FROM customer_password_resets WHERE expires_at < now()");
+      await db.q("DELETE FROM offers WHERE until < now() - interval '1 day' AND NOT EXISTS (SELECT 1 FROM claims WHERE claims.offer=offers.id)");
     }
   }
   const clientIp = req => {
