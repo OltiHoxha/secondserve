@@ -22,3 +22,5 @@ article img,.preview{width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;bo
 .panel ul{list-style:none;margin:8px 0 0;padding:0;max-height:240px;overflow:auto}.panel li{padding:11px 14px;border-radius:12px;cursor:pointer;color:var(--cream)}.panel li:hover,.panel li.active{background:var(--lime);color:var(--night)}.panel li[aria-selected=true]{font-weight:700}
 footer{padding:60px 6vw;border-top:1px solid #fbf6ea33}footer a{color:var(--lime)}
 .drop .trigger{font:inherit}
+
+.password-wrap{display:flex;align-items:stretch;gap:8px}.password-wrap input{flex:1;width:100%}.password-eye{display:grid;place-items:center;min-width:48px;padding:10px;border-radius:12px;background:#ffffff12;color:var(--cream);border:1px solid #fbf6ea44}.password-eye svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.text-action,.secondary-action{background:transparent;color:var(--lime);border:1px solid #c6f26766;justify-self:start;padding:10px 16px}.text-action:hover,.secondary-action:hover{background:#c6f26718}
