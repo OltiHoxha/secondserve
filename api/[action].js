@@ -4,6 +4,7 @@ let ready;
 export default async function (req, res) {
   ready ??= openDb().then(db => createHandler(db, {
     adminPassword: process.env.ADMIN_PASSWORD,
+    adminEmail: process.env.ADMIN_EMAIL || process.env.SMTP_USER,
     customerPasswordSecret: process.env.CUSTOMER_PASSWORD_SECRET,
     smtpHost: process.env.SMTP_HOST,
     smtpPort: process.env.SMTP_PORT || 465,
