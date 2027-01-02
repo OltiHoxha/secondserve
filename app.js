@@ -29,11 +29,17 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
     if (row.hits > max) throw 429;
     if (Date.now() - lastRateLimitCleanup > 3600000) {
       lastRateLimitCleanup = Date.now();
-      await db.q("DELETE FROM rate_limits WHERE window_start < now() - interval '1 day'");
-      await db.q('DELETE FROM sessions WHERE expires_at < now()');
-      await db.q("DELETE FROM pending_customer_registrations WHERE expires_at < now()");
-      await db.q("DELETE FROM customer_password_resets WHERE expires_at < now()");
-      await db.q("DELETE FROM offers WHERE until < now() - interval '1 day' AND NOT EXISTS (SELECT 1 FROM claims WHERE claims.offer=offers.id)");
+      const cleanupKey=createHmac('sha256',String(customerPasswordSecret || adminPassword || 'resqo-rate-limit-v1')).update('cleanup-lock').digest('hex');
+      const [claim]=await db.q(`INSERT INTO rate_limits (who,window_start,hits) VALUES ($1,now(),1)
+        ON CONFLICT (who) DO UPDATE SET window_start=now(),hits=1
+        WHERE rate_limits.window_start <= now()-interval '1 hour' RETURNING who`,[cleanupKey]);
+      if(claim){
+        await db.q("DELETE FROM rate_limits WHERE window_start < now() - interval '1 day'");
+        await db.q('DELETE FROM sessions WHERE expires_at < now()');
+        await db.q("DELETE FROM pending_customer_registrations WHERE expires_at < now()");
+        await db.q("DELETE FROM customer_password_resets WHERE expires_at < now()");
+        await db.q("DELETE FROM offers WHERE until < now() - interval '1 day' AND NOT EXISTS (SELECT 1 FROM claims WHERE claims.offer=offers.id)");
+      }
     }
   }
   const clientIp = req => {
