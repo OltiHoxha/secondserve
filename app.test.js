@@ -29,6 +29,8 @@ test('publishing and administration require authenticated accounts', async () =>
     const listing = { title:'Bread', about:'Fresh.', allergens:'gluten', price:'2', count:'1', minutes:'20' };
     assert.equal((await post('publish', listing, shopCookie)).status, 200);
     assert.equal((await post('reserve', { id: 1 })).status, 401);
+    assert.equal((await post('registerCustomer', { fullName: 'Short Password', password: 'short7!' })).status, 400);
+    assert.equal((await post('registerCustomer', { fullName: 'Long Password', password: 'x'.repeat(201) })).status, 400);
     const customerPassword = 'CustomerPass123!';
     const registered = await post('registerCustomer', { fullName: 'Test Customer', password: customerPassword });
     assert.equal(registered.status, 200);
