@@ -407,6 +407,7 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
       const [updated]=await db.q('UPDATE shop_accounts SET email=$2 WHERE id=$1 RETURNING id',[id,email]);
       if(!updated) throw 404;
       await db.q('DELETE FROM trusted_devices WHERE shop_id=$1',[id]);
+      await db.q('DELETE FROM sessions WHERE shop_id=$1',[id]);
       return {};
     },
     myOffers: async (b, ip, req) => {
