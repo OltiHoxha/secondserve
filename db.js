@@ -55,7 +55,6 @@ export async function openDb(url = process.env.DATABASE_URL, dir = 'data') {
     `ALTER TABLE offers ADD COLUMN IF NOT EXISTS condition_notes text NOT NULL DEFAULT ''`,
     `ALTER TABLE offers ADD COLUMN IF NOT EXISTS total_count int NOT NULL DEFAULT 0 CHECK (total_count >= 0)`,
     `ALTER TABLE offers ADD COLUMN IF NOT EXISTS collected_count int NOT NULL DEFAULT 0 CHECK (collected_count >= 0)`,
-    `UPDATE offers SET total_count=left_count+(SELECT count(*)::int FROM claims WHERE claims.offer=offers.id) WHERE total_count=0`,
 
     `CREATE TABLE IF NOT EXISTS shop_accounts (
       id serial PRIMARY KEY,
@@ -137,6 +136,7 @@ export async function openDb(url = process.env.DATABASE_URL, dir = 'data') {
     `UPDATE claims SET expires_at = ((date_trunc('day', created_at AT TIME ZONE 'Europe/Belgrade') + interval '1 day') AT TIME ZONE 'Europe/Belgrade') WHERE expires_at IS NULL`,
     `ALTER TABLE claims ALTER COLUMN expires_at SET DEFAULT ((date_trunc('day', now() AT TIME ZONE 'Europe/Belgrade') + interval '1 day') AT TIME ZONE 'Europe/Belgrade')`,
     `ALTER TABLE claims ALTER COLUMN expires_at SET NOT NULL`,
+    `UPDATE offers SET total_count=left_count+(SELECT count(*)::int FROM claims WHERE claims.offer=offers.id) WHERE total_count=0`,
 
     `CREATE UNIQUE INDEX IF NOT EXISTS customer_accounts_email_lower_idx ON customer_accounts (lower(email)) WHERE email IS NOT NULL`,
     `CREATE TABLE IF NOT EXISTS pending_customer_registrations (
