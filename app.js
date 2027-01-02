@@ -107,7 +107,7 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
   const clearSession = res => appendCookie(res, `${cookieName}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`);
   async function startLoginVerification(ip, role, email, shopId = null, customerId = null) {
     if (!customerPasswordSecret || customerPasswordSecret.length < 32 || !smtpUser || !smtpPass || !smtpFrom) throw 503;
-    if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) throw 428;
+    if (!email || !/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(email)) throw 428;
     await limit('login-code-ip:' + ip, 10, 600);
     await limit('login-code-account:' + role + ':' + (customerId || shopId || 'admin'), 5, 600);
     const code = String(randomInt(100000, 1000000));
@@ -153,7 +153,7 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
       }
       if (b.role === 'customer') {
         const email = text(b.email, 254)?.toLowerCase();
-        if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || typeof b.password !== 'string' || b.password.length < 8 || b.password.length > 200) throw 400;
+        if (!email || !/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(email) || typeof b.password !== 'string' || b.password.length < 8 || b.password.length > 200) throw 400;
         await limit('customer-login-email:' + email, 10, 600);
         const [account] = await db.q('SELECT id, email, full_name, password_hash FROM customer_accounts WHERE lower(email)=lower($1)', [email]);
         if (!account || !(await verifyPassword(b.password, account.password_hash))) { await limit('bad-customer-login:' + ip, 5, 600); throw 401; }
@@ -173,7 +173,7 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
       await limit('login-verify-ip:' + ip, 10, 600);
       const challengeId = typeof b.challengeId === 'string' ? b.challengeId : '';
       const code = typeof b.code === 'string' ? b.code.trim() : '';
-      if (!/^[A-Za-z0-9_-]{43}$/.test(challengeId) || !/^\\d{6}$/.test(code)) throw 400;
+      if (!/^[A-Za-z0-9_-]{43}$/.test(challengeId) || !/^\d{6}$/.test(code)) throw 400;
       const challengeHash = hash(challengeId).toString('hex');
       const [challenge] = await db.q('SELECT role,shop_id,customer_id,code_hash FROM login_challenges WHERE challenge_hash=$1 AND expires_at>now() AND attempts<5', [challengeHash]);
       if (!challenge) throw 401;
@@ -369,7 +369,7 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
       await session(req, 'admin');
       await limit('create-shop:' + ip, 20, 600);
       const name=text(b.name,60), email=text(b.email,254)?.toLowerCase(), country=Object.hasOwn(countries,b.country)?b.country:null, city=text(b.city,100), address=text(b.address,120);
-      if (!name || !email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || !country || !city || !address || typeof b.password!=='string' || b.password.length<12 || b.password.length>200) throw 400;
+      if (!name || !email || !/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(email) || !country || !city || !address || typeof b.password!=='string' || b.password.length<12 || b.password.length>200) throw 400;
       const [existing]=await db.q('SELECT id FROM shop_accounts WHERE lower(name)=lower($1)',[name]);
       if(existing) throw 409;
       await db.q('INSERT INTO shop_accounts (name,password_hash,country,city,address,email) VALUES ($1,$2,$3,$4,$5,$6)',[name,await passwordHash(b.password),country,city,address,email]);
@@ -403,7 +403,7 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
       await session(req,'admin');
       await limit('admin-shop-email:' + ip, 20, 600);
       const id=Number(b.id), email=text(b.email,254)?.toLowerCase();
-      if(!Number.isSafeInteger(id)||id<1||!email||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) throw 400;
+      if(!Number.isSafeInteger(id)||id<1||!email||!/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(email)) throw 400;
       const [updated]=await db.q('UPDATE shop_accounts SET email=$2 WHERE id=$1 RETURNING id',[id,email]);
       if(!updated) throw 404;
       await db.q('DELETE FROM trusted_devices WHERE shop_id=$1',[id]);
