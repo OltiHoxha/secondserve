@@ -211,7 +211,7 @@ function App() {
       document.removeEventListener('keydown', closeOnEscape);
     };
   }, [mobileMenuOpen]);
-  if (window.location.pathname.replace(/\\/+$/, '') === '/legal') return <><nav><b>Resqo</b><a href="/">Back to Resqo</a></nav><Legal/><footer><a href="/">← Back to Resqo</a></footer></>;
+  if (window.location.pathname.replace(/\/+$/, '') === '/legal') return <><nav><b>Resqo</b><a href="/">Back to Resqo</a></nav><Legal/><footer><a href="/">← Back to Resqo</a></footer></>;
   return <>
     <nav ref={navRef}>
       <b>Resqo</b>
