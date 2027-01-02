@@ -75,7 +75,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, key, 
       await limit('customer-register' + ip, 5);
       if (!customerPasswordSecret || customerPasswordSecret.length < 32) throw 503;
       const fullName = text(b.fullName, 100);
-      if (!fullName || fullName.split(/\s+/).length < 2 || typeof b.password !== 'string' || b.password.length < 8 || b.password.length > 200) throw 400;
+      if (!fullName || fullName.split(/\s+/).length < 2 || typeof b.password !== 'string' || b.password.length === 0) throw 400;
       const fingerprint = customerPasswordFingerprint(b.password);
       const [existing] = await db.q('SELECT id FROM customer_accounts WHERE lower(full_name)=lower($1)', [fullName]);
       if (existing) throw 409;
