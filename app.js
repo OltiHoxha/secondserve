@@ -3,7 +3,13 @@ import { promisify } from 'node:util';
 import { isIP } from 'node:net';
 import { countries } from 'countries-list';
 import { sendSmtpEmail } from './smtp.js';
-const scrypt = promisify(scryptCallback);
+const scryptRaw = promisify(scryptCallback);
+let activeScrypt = 0;
+const scrypt = async (...args) => {
+  if (activeScrypt >= 4) throw 429;
+  activeScrypt++;
+  try { return await scryptRaw(...args); } finally { activeScrypt--; }
+};
 const hash = s => createHash('sha256').update(String(s ?? '')).digest();
 const text = (v, max) => typeof v === 'string' && v.trim() && v.trim().length <= max ? v.trim() : null;
 const cookieName = 'resqo_session';
@@ -55,7 +61,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
   const clearSession = res => res.setHeader('Set-Cookie', `${cookieName}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`);
   async function verifyPassword(password, encoded) {
     const [salt, expected] = String(encoded).split(':');
-    if (!salt || !expected) return false;
+    if (!/^[a-f0-9]{32}$/i.test(salt || '') || !/^[a-f0-9]{128}$/i.test(expected || '')) return false;
     const actual = await scrypt(String(password), salt, 64);
     return timingSafeEqual(actual, Buffer.from(expected, 'hex'));
   }
@@ -176,7 +182,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       const suppliedHash = createHmac('sha256', customerPasswordSecret).update('password-reset:' + code).digest('hex');
       const expected = Buffer.from(reset.code_hash, 'hex'), actual = Buffer.from(suppliedHash, 'hex');
       if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
-        await db.q('UPDATE customer_password_resets SET attempts=attempts+1 WHERE email=$1', [email]);
+        await db.q('UPDATE customer_password_resets SET attempts=LEAST(attempts+1,5) WHERE email=$1 AND attempts<5', [email]);
         throw 401;
       }
       const fingerprint = customerPasswordFingerprint(password);
