@@ -53,43 +53,63 @@ function Card({ l, onReserved }: { l: Listing; onReserved: (reservation: SavedRe
 }
 
 function Shop() {
-  const empty = { password: '', shop: '', country: '', city: '', address: '', photo: '', title: '', about: '', allergens: '', price: '', count: '', minutes: '' };
-  const [f, set] = useState(empty), [msg, say] = useState(''), [busy, wait] = useState(false), [lockSeconds, setLockSeconds] = useState(0);
-  const [pickupPassword, setPickupPassword] = useState(''), [pickupCode, setPickupCode] = useState('');
-  useEffect(() => {
-    if (lockSeconds <= 0) return;
-    const timer = window.setInterval(() => setLockSeconds(s => Math.max(0, s - 1)), 1000);
-    return () => window.clearInterval(timer);
-  }, [lockSeconds > 0]);
-  const { countries, cities } = usePlaces(f.country);
-  const field = (name: keyof typeof empty, label: string, type = 'text') =>
-    <label>{label}<input type={type} step={name === 'price' ? '0.01' : undefined} value={f[name]} onChange={e => set({ ...f, [name]: e.target.value })} /></label>;
-  const run = async (fn: () => Promise<string>) => { wait(true); try { say(await fn()); } catch (e) { const error = e as Error & { code?: string; retryAfter?: number }; if (error.code === 'SHOP_LOCKED') { setLockSeconds(error.retryAfter ?? 30); say('Too many incorrect passwords.'); } else say(error.message); } finally { wait(false); } };
-  const publish = (e: FormEvent) => { e.preventDefault(); run(async () => { if (!f.country || !f.city) throw new Error('Choose a country and a city.'); await api('publish', f); set({ ...empty, password: f.password, shop: f.shop, country: f.country, city: f.city, address: f.address }); (e.target as HTMLFormElement).reset(); window.dispatchEvent(new Event('offers')); return 'Your food is live.'; }); };
-  const collect = (e: FormEvent) => { e.preventDefault(); run(async () => { await api('collect', { password: pickupPassword, code: pickupCode }); setPickupCode(''); (e.target as HTMLFormElement).reset(); return 'Collected. One meal saved.'; }); };
+  const [account,setAccount]=useState<{name:string;country:string;city:string;address:string}|null>(null);
+  const [name,setName]=useState(''),[password,setPassword]=useState(''),[pickupCode,setPickupCode]=useState('');
+  const [f,set]=useState({title:'',about:'',allergens:'',price:'',count:'',minutes:'',photo:''});
+  const [msg,say]=useState(''),[busy,wait]=useState(false);
+  useEffect(()=>{api('me',{}).then(r=>{if(r.role==='shop')setAccount(r.shop)}).catch(()=>{});},[]);
+  const run=async(fn:()=>Promise<string>)=>{wait(true);try{say(await fn())}catch(e){say((e as Error).message)}finally{wait(false)}};
+  const login=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('login',{role:'shop',name,password});const me=await api('me',{});setAccount(me.shop);setPassword('');return 'Welcome, '+me.shop.name+'.';})};
+  const publish=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('publish',f);set({title:'',about:'',allergens:'',price:'',count:'',minutes:'',photo:''});(e.target as HTMLFormElement).reset();window.dispatchEvent(new Event('offers'));return 'Your food is live.';})};
+  const collect=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('collect',{code:pickupCode});setPickupCode('');return 'Collected. One meal saved.';})};
+  const logout=()=>run(async()=>{await api('logout',{});setAccount(null);return 'Logged out.';});
+  if(!account)return <form onSubmit={login}><h3>Shop login</h3><label>Shop name<input value={name} onChange={e=>setName(e.target.value)} required autoComplete="username"/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required autoComplete="current-password"/></label><button disabled={busy}>Log in</button><p role="status">{msg}</p><p className="fine">Shop accounts are created by the Resqo administrator.</p></form>;
   return <>
-    <form onSubmit={publish}>
-      {field('password', 'Shop password', 'password')}{field('shop', 'Shop name')}<Dropdown label="Country" options={countries} value={f.country} onChange={country => set(x => ({ ...x, country, city: '' }))} />
-      <Dropdown label="City" options={cities} value={f.city} custom disabled={!f.country} onChange={city => set(x => ({ ...x, city }))} />
-      {field('address', 'Address')}{field('title', 'What is left?')}
-      {field('about', 'Short description')}{field('allergens', 'Allergens (write none if none)')}{field('price', 'Price in euros', 'number')}{field('count', 'Portions', 'number')}{field('minutes', 'Minutes until pickup closes (5 to 1440)', 'number')}
-      {Number(f.minutes) > 0 && <p className="fine">Ends at {new Date(Date.now() + Number(f.minutes) * 60000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>}
-      <label>Photo of the food<input type="file" accept="image/*" onChange={e => { const file = e.target.files?.[0]; set(x => ({ ...x, photo: '' })); if (file) run(async () => { const photo = await shrink(file); set(x => ({ ...x, photo })); return 'Photo ready.'; }); }} /></label>
-      {f.photo && <img className="preview" src={'data:image/jpeg;base64,' + f.photo} alt="Your photo" />}
-      <button type="button" onClick={() => run(async () => { const { about } = await api('describe', f); set(x => ({ ...x, about })); return 'Read the draft before publishing.'; })}>Write it with AI</button>
-      <button disabled={busy}>Publish</button>
+    <div><h3>{account.name}</h3><p className="fine">{account.address}, {account.city}, {new Intl.DisplayNames(['en'],{type:'region'}).of(account.country)}</p><button type="button" onClick={logout}>Log out</button></div>
+    <form onSubmit={publish}><h3>Publish surplus food</h3>
+      <label>What is left?<input value={f.title} onChange={e=>set(x=>({...x,title:e.target.value}))} required maxLength={60}/></label>
+      <label>Short description<input value={f.about} onChange={e=>set(x=>({...x,about:e.target.value}))} required maxLength={200}/></label>
+      <label>Allergens (write none if none)<input value={f.allergens} onChange={e=>set(x=>({...x,allergens:e.target.value}))} required maxLength={100}/></label>
+      <label>Price in euros<input type="number" min="0" step="0.01" value={f.price} onChange={e=>set(x=>({...x,price:e.target.value}))} required/></label>
+      <label>Portions<input type="number" min="1" max="50" step="1" value={f.count} onChange={e=>set(x=>({...x,count:e.target.value}))} required/></label>
+      <label>Minutes until pickup closes (5 to 1440)<input type="number" min="5" max="1440" step="1" value={f.minutes} onChange={e=>set(x=>({...x,minutes:e.target.value}))} required/></label>
+      {Number(f.minutes)>0&&<p className="fine">Ends at {new Date(Date.now()+Number(f.minutes)*60000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</p>}
+      <label>Photo of the food<input type="file" accept="image/*" onChange={e=>{const file=e.target.files?.[0];set(x=>({...x,photo:''}));if(file)run(async()=>{const photo=await shrink(file);set(x=>({...x,photo}));return 'Photo ready.';});}}/></label>
+      {f.photo&&<img className="preview" src={'data:image/jpeg;base64,'+f.photo} alt="Your food preview"/>}
+      <button type="button" onClick={()=>run(async()=>{const result=await api('describe',f);set(x=>({...x,about:result.about}));return 'Read the draft before publishing.';})}>Write it with AI</button>
+      <button disabled={busy}>Publish listing</button>
     </form>
-    <form onSubmit={collect}>
-      <h3>Confirm a pickup</h3>
-      <p className="fine">To confirm a collection, you only need your shop password and the customer's 8-character pickup code. The food listing details are not required.</p>
-      <label>Shop password<input type="password" value={pickupPassword} onChange={e => setPickupPassword(e.target.value)} required /></label>
-      <label>Customer pickup code<input type="text" value={pickupCode} onChange={e => setPickupCode(e.target.value.toUpperCase())} maxLength={8} minLength={8} autoComplete="off" required /></label>
-      <button disabled={busy || !pickupPassword || pickupCode.length !== 8}>Confirm pickup</button>
-    </form>
-    <p role="status" aria-live="polite">{lockSeconds > 0 ? `Too many incorrect passwords. Try again in ${lockSeconds} second${lockSeconds === 1 ? '' : 's'}.` : msg}</p>
+    <form onSubmit={collect}><h3>Confirm a pickup</h3><p className="fine">Enter the customer's 8-character pickup code.</p><label>Pickup code<input value={pickupCode} onChange={e=>setPickupCode(e.target.value.toUpperCase())} minLength={8} maxLength={8} required autoComplete="off"/></label><button disabled={busy||pickupCode.length!==8}>Confirm pickup</button></form>
+    <p role="status" aria-live="polite">{msg}</p>
   </>;
 }
 
+function Admin() {
+  const [role,setRole]=useState(false),[password,setPassword]=useState(''),[msg,say]=useState(''),[busy,wait]=useState(false);
+  const [shops,setShops]=useState<any[]>([]),[offers,setOffers]=useState<any[]>([]);
+  const [form,setForm]=useState({name:'',password:'',country:'XK',city:'Pristina',address:''});
+  const places=usePlaces(form.country);
+  const run=async(fn:()=>Promise<string>)=>{wait(true);try{say(await fn())}catch(e){say((e as Error).message)}finally{wait(false)}};
+  const refresh=async()=>{const results=await Promise.all([api('adminShops',{}),api('adminOffers',{})]);setShops(results[0].shops);setOffers(results[1].offers);};
+  useEffect(()=>{api('me',{}).then(r=>{if(r.role==='admin'){setRole(true);refresh().catch(e=>say(e.message));}}).catch(()=>{});},[]);
+  const login=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('login',{role:'admin',password});setRole(true);setPassword('');await refresh();return 'Admin access granted.';})};
+  const create=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('createShop',form);setForm({name:'',password:'',country:'XK',city:'Pristina',address:''});(e.target as HTMLFormElement).reset();await refresh();return 'Shop account created.';})};
+  const logout=()=>run(async()=>{await api('logout',{});setRole(false);return 'Logged out.';});
+  if(!role)return <form onSubmit={login}><h3>Administrator login</h3><label>Admin password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required autoComplete="current-password"/></label><button disabled={busy}>Admin login</button><p role="status">{msg}</p></form>;
+  return <div className="admin-panel"><h3>Resqo administration</h3><button type="button" onClick={logout}>Log out</button>
+    <form onSubmit={create}><h3>Create a shop account</h3>
+      <label>Shop name<input value={form.name} onChange={e=>setForm(x=>({...x,name:e.target.value}))} required maxLength={60}/></label>
+      <label>Shop password (at least 12 characters)<input type="password" value={form.password} onChange={e=>setForm(x=>({...x,password:e.target.value}))} required minLength={12}/></label>
+      <Dropdown label="Country" options={places.countries} value={form.country} onChange={country=>setForm(x=>({...x,country,city:''}))}/>
+      <Dropdown label="City" options={places.cities} value={form.city} custom disabled={!form.country} onChange={city=>setForm(x=>({...x,city}))}/>
+      <label>Full address<input value={form.address} onChange={e=>setForm(x=>({...x,address:e.target.value}))} required maxLength={120}/></label>
+      <button disabled={busy}>Create shop</button>
+    </form>
+    <h3>Shop accounts</h3>{shops.map(s=><article key={s.id}><b>{s.name}</b><p>{s.address}, {s.city} · {s.active?'Active':'Disabled'}</p><button type="button" onClick={()=>run(async()=>{await api('setShopActive',{id:s.id,active:!s.active});await refresh();return s.active?'Shop disabled.':'Shop enabled.';})}>{s.active?'Disable':'Enable'} account</button></article>)}
+    <h3>All listings</h3>{offers.map(o=><article key={o.id}><b>{o.title}</b><p>{o.shop} · {o.address}, {o.city}</p><p className="fine">{o.left_count} portions · {new Date(o.until).toLocaleString()}</p><button type="button" onClick={()=>{if(confirm('Permanently delete this listing?'))run(async()=>{await api('deleteOffer',{id:o.id});await refresh();window.dispatchEvent(new Event('offers'));return 'Listing deleted.';});}}>Delete listing</button></article>)}
+    <p role="status" aria-live="polite">{msg}</p>
+  </div>;
+}
 function App() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [data, set] = useState<{ offers: Listing[]; saved: number }>({ offers: [], saved: 0 });
@@ -138,7 +158,7 @@ function App() {
         <div id="available-listings" className="grid">{shown.map(l => <Card key={l.id} l={l} onReserved={saveReservation} />)}</div>{!shown.length && <p>Nothing listed here right now.</p>}
       </>}
     </section>
-    <section id="shop" className="reveal"><h2>Sell what’s left</h2><Shop /></section>
-    <footer><p>Own a business? Email <a href="mailto:hoxhawebs@gmail.com">hoxhawebs@gmail.com</a> for the shop password.</p><small>City data from <a href="https://www.geonames.org">GeoNames</a>, CC BY 4.0.</small></footer></>;
+    <section id="shop" className="reveal"><h2>For shops</h2><Shop /></section><section id="admin" className="reveal"><h2>Administration</h2><Admin /></section>
+    <footer><p>Own a business? Email <a href="mailto:hoxhawebs@gmail.com">hoxhawebs@gmail.com</a> for the shop password.</p><small>© Resqo — Created by Olti Hoxha.</small><br/><small>City data from <a href="https://www.geonames.org">GeoNames</a>, CC BY 4.0.</small></footer></>;
 }
 createRoot(document.getElementById('root')!).render(<App />);
