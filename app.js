@@ -129,6 +129,21 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       }
       return { message: 'If an account exists for that email, a verification code will be sent.' };
     },
+    verifyPasswordResetCode: async (b, ip) => {
+      await limit('password-reset-code:' + ip, 10);
+      if (!customerPasswordSecret || customerPasswordSecret.length < 32) throw 503;
+      const email=text(b.email,254)?.toLowerCase(), code=typeof b.code==='string'?b.code.trim():'';
+      if(!email||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||!/^\\d{6}$/.test(code)) throw 400;
+      const [reset]=await db.q('SELECT code_hash FROM customer_password_resets WHERE email=$1 AND expires_at>now() AND attempts<5',[email]);
+      if(!reset) throw 401;
+      const supplied=createHmac('sha256',customerPasswordSecret).update('password-reset:'+code).digest('hex');
+      const expected=Buffer.from(reset.code_hash,'hex'),actual=Buffer.from(supplied,'hex');
+      if(expected.length!==actual.length||!timingSafeEqual(expected,actual)){
+        await db.q('UPDATE customer_password_resets SET attempts=attempts+1 WHERE email=$1',[email]);
+        throw 401;
+      }
+      return {verified:true};
+    },
     resetCustomerPassword: async (b, ip) => {
       await limit('password-reset-complete:' + ip, 10);
       if (!customerPasswordSecret || customerPasswordSecret.length < 32) throw 503;
