@@ -83,6 +83,7 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
         await db.q("DELETE FROM login_challenges WHERE expires_at < now()");
         await db.q("DELETE FROM trusted_devices WHERE expires_at < now()");
         await expireClaims();
+        await db.q("DELETE FROM customer_no_shows WHERE missed_at < now() - interval '30 days'");
         await db.q("DELETE FROM offers WHERE (deleted_at IS NOT NULL OR until < now() - interval '1 day') AND NOT EXISTS (SELECT 1 FROM claims WHERE claims.offer=offers.id)");
       }
     }
