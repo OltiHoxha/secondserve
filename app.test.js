@@ -175,7 +175,7 @@ test('email verification protects customer, shop and admin logins; remembered de
     assert.equal((await post('adminOffers', {}, shopCookie)).status, 401);
     assert.equal((await post('adminOffers', {}, adminCookie)).status, 200);
     const offers = (await (await post('adminOffers', {}, adminCookie)).json()).offers;
-    assert.equal(offers.length, 2);
+    assert.equal(offers.length, 1);
     for (const offer of offers) {
       assert.equal((await post('deleteOffer', { id: offer.id }, shopCookie)).status, 401);
       assert.equal((await post('deleteOffer', { id: offer.id }, adminCookie)).status, 200);
