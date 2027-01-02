@@ -222,3 +222,9 @@ header{perspective:1100px}
 .item-type-tag{display:inline-flex;width:max-content;margin:2px 0 10px 7px;padding:5px 10px;border-radius:999px;background:#eef3df;color:#45643f;font-size:.68rem;font-weight:850;letter-spacing:.08em}
 select{width:100%;min-width:0;padding:13px 15px;border:1px solid #d3ded4;border-radius:13px;background:#fffefa;color:var(--ink);font:inherit}
 @media(max-width:700px){.scene-shirt{width:110px;height:140px;right:12%;top:30%}.scene-box{width:75px;height:70px;right:5%;top:62%}.scene-hanger{right:35%;width:85px;height:60px}.scene-orbit{right:-18%;top:20%}}
+
+/* Keep an opened filter above its neighbours so the city/store menus stay selectable. */
+.filters{position:relative;z-index:20;overflow:visible}
+.filters .drop{position:relative;z-index:1;min-width:0}
+.filters .drop.open,.filters .drop:focus-within{z-index:60}
+.filters .panel{z-index:70;max-height:min(360px,60vh);overflow:auto}
