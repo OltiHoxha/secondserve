@@ -7,7 +7,7 @@ const text = (v, max) => typeof v === 'string' && v.trim() && v.trim().length <=
 const cookieName = 'resqo_session';
 const sessionDays = 7;
 
-export function createHandler(db, { adminPassword, customerPasswordSecret, key, fetchFn = fetch }) {
+export function createHandler(db, { adminPassword, customerPasswordSecret, resendApiKey, resendFromEmail, key, fetchFn = fetch }) {
   const count = async (who, seconds = 600) => (await db.q(`SELECT count(*)::int AS n FROM hits WHERE who=$1 AND at > now() - ($2 * interval '1 second')`, [who, seconds]))[0].n;
   const hit = who => db.q('INSERT INTO hits (who) VALUES ($1)', [who]);
   async function limit(who, max) {
@@ -22,7 +22,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, key, 
   async function session(req, role) {
     const token = getCookie(req);
     if (!token) throw 401;
-    const [row] = await db.q(`SELECT s.role, s.shop_id, s.customer_id, a.name, a.country, a.city, a.address, c.full_name
+    const [row] = await db.q(`SELECT s.role, s.shop_id, s.customer_id, a.name, a.country, a.city, a.address, c.full_name, c.email
       FROM sessions s LEFT JOIN shop_accounts a ON a.id=s.shop_id
       LEFT JOIN customer_accounts c ON c.id=s.customer_id
       WHERE s.token_hash=$1 AND s.expires_at > now() AND (s.role='admin' OR (s.role='shop' AND a.active=true) OR (s.role='customer' AND c.id IS NOT NULL))`, [hash(token).toString('hex')]);
@@ -57,12 +57,12 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, key, 
         return { role: 'admin' };
       }
       if (b.role === 'customer') {
-        const fullName = text(b.fullName, 100);
-        if (!fullName || fullName.split(/\s+/).length < 2 || typeof b.password !== 'string') throw 400;
-        const [account] = await db.q('SELECT id, full_name, password_hash FROM customer_accounts WHERE lower(full_name)=lower($1)', [fullName]);
+        const email = text(b.email, 254)?.toLowerCase();
+        if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || typeof b.password !== 'string') throw 400;
+        const [account] = await db.q('SELECT id, email, password_hash FROM customer_accounts WHERE lower(email)=lower($1)', [email]);
         if (!account || !(await verifyPassword(b.password, account.password_hash))) { await hit('badcustomerlogin' + ip); throw 401; }
         await issueSession(res, 'customer', null, account.id);
-        return { role: 'customer', customer: { fullName: account.full_name } };
+        return { role: 'customer', customer: { email: account.email } };
       }
       const username = text(b.name, 60);
       if (!username || typeof b.password !== 'string') throw 400;
@@ -74,16 +74,76 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, key, 
     registerCustomer: async (b, ip, req, res) => {
       await limit('customer-register' + ip, 5);
       if (!customerPasswordSecret || customerPasswordSecret.length < 32) throw 503;
-      const fullName = text(b.fullName, 100);
-      if (!fullName || fullName.split(/\s+/).length < 2 || typeof b.password !== 'string' || b.password.length < 8 || b.password.length > 200) throw 400;
+      const email = text(b.email, 254)?.toLowerCase();
+      if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || typeof b.password !== 'string' || b.password.length < 8 || b.password.length > 200 || b.password !== b.confirmPassword) throw 400;
       const fingerprint = customerPasswordFingerprint(b.password);
-      const [existing] = await db.q('SELECT id FROM customer_accounts WHERE lower(full_name)=lower($1)', [fullName]);
+      const [existing] = await db.q('SELECT id FROM customer_accounts WHERE lower(email)=lower($1)', [email]);
       if (existing) throw 409;
       const [samePassword] = await db.q('SELECT id FROM customer_accounts WHERE password_fingerprint=$1', [fingerprint]);
       if (samePassword) throw 422;
-      const [created] = await db.q('INSERT INTO customer_accounts (full_name,password_hash,password_fingerprint) VALUES ($1,$2,$3) RETURNING id', [fullName, await passwordHash(b.password), fingerprint]);
+      const [created] = await db.q('INSERT INTO customer_accounts (email,full_name,password_hash,password_fingerprint) VALUES ($1,NULL,$2,$3) RETURNING id', [email, await passwordHash(b.password), fingerprint]);
       await issueSession(res, 'customer', null, created.id);
+      return { role: 'customer', customer: { email } };
       return { role: 'customer', customer: { fullName } };
+    },
+    requestPasswordReset: async (b, ip) => {
+      await limit('password-reset-request:' + ip, 10);
+      if (!customerPasswordSecret || customerPasswordSecret.length < 32 || !resendApiKey || !resendFromEmail) throw 503;
+      const email = text(b.email, 254)?.toLowerCase();
+      if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) throw 400;
+      const [account] = await db.q('SELECT id FROM customer_accounts WHERE lower(email)=lower($1)', [email]);
+      if (!account) return { message: 'If an account exists for that email, a verification code will be sent.' };
+      const code = String(randomInt(100000, 1000000));
+      const codeHash = createHmac('sha256', customerPasswordSecret).update('password-reset:' + code).digest('hex');
+      const [slot] = await db.q(`INSERT INTO customer_password_resets (email,code_hash,expires_at,last_sent_at,attempts)
+        VALUES ($1,$2,now()+interval '3 minutes',now(),0)
+        ON CONFLICT (email) DO UPDATE SET code_hash=EXCLUDED.code_hash,expires_at=EXCLUDED.expires_at,last_sent_at=now(),attempts=0
+        WHERE customer_password_resets.last_sent_at <= now()-interval '30 seconds'
+        RETURNING email`, [email, codeHash]);
+      if (!slot) throw 429;
+      const sent = await fetchFn('https://api.resend.com/emails', {
+        method: 'POST', signal: AbortSignal.timeout(10000),
+        headers: { authorization: 'Bearer ' + resendApiKey, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          from: resendFromEmail, to: [email], subject: 'Your Resqo password reset code',
+          html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#14251b"><h2>Reset your Resqo password</h2><p>Enter this verification code in Resqo to choose a new password:</p><p style="font-size:32px;font-weight:bold;letter-spacing:8px">${code}</p><p>This code expires in 3 minutes. You can request another code after 30 seconds.</p><p>If you did not request this, you can ignore this email.</p></div>`,
+          text: `Your Resqo password reset code is ${code}. It expires in 3 minutes. If you did not request this, ignore this email.`
+        })
+      }).catch(() => null);
+      if (!sent?.ok) {
+        await db.q('DELETE FROM customer_password_resets WHERE email=$1 AND code_hash=$2', [email, codeHash]);
+        console.error('Resend email delivery failed:', sent?.status || 'network error');
+        throw 502;
+      }
+      return { message: 'If an account exists for that email, a verification code will be sent.' };
+    },
+    resetCustomerPassword: async (b, ip) => {
+      await limit('password-reset-complete:' + ip, 10);
+      if (!customerPasswordSecret || customerPasswordSecret.length < 32) throw 503;
+      const email = text(b.email, 254)?.toLowerCase();
+      const code = typeof b.code === 'string' ? b.code.trim() : '';
+      const password = b.password;
+      if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || !/^\\d{6}$/.test(code) || typeof password !== 'string' || password.length < 8 || password.length > 200 || password !== b.confirmPassword) throw 400;
+      const [reset] = await db.q('SELECT code_hash FROM customer_password_resets WHERE email=$1 AND expires_at>now() AND attempts<5', [email]);
+      if (!reset) throw 401;
+      const suppliedHash = createHmac('sha256', customerPasswordSecret).update('password-reset:' + code).digest('hex');
+      const expected = Buffer.from(reset.code_hash, 'hex'), actual = Buffer.from(suppliedHash, 'hex');
+      if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+        await db.q('UPDATE customer_password_resets SET attempts=attempts+1 WHERE email=$1', [email]);
+        throw 401;
+      }
+      const fingerprint = customerPasswordFingerprint(password);
+      const [samePassword] = await db.q('SELECT id FROM customer_accounts WHERE password_fingerprint=$1', [fingerprint]);
+      if (samePassword) throw 422;
+      const [changed] = await db.q(`WITH valid AS (
+          DELETE FROM customer_password_resets WHERE email=$1 AND code_hash=$2 AND expires_at>now() AND attempts<5 RETURNING email
+        )
+        UPDATE customer_accounts SET password_hash=$3,password_fingerprint=$4
+        WHERE lower(email)=lower((SELECT email FROM valid)) RETURNING id`,
+        [email, reset.code_hash, await passwordHash(password), fingerprint]);
+      if (!changed) throw 401;
+      await db.q('DELETE FROM sessions WHERE customer_id=$1', [changed.id]);
+      return { message: 'Password changed. Please log in with your new password.' };
     },
     logout: async (b, ip, req, res) => {
       const token = getCookie(req);
@@ -91,7 +151,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, key, 
       clearSession(res); return {};
     },
     me: async (b, ip, req) => {
-      try { const s = await session(req); return { role: s.role, shop: s.role === 'shop' ? { name: s.name, country: s.country, city: s.city, address: s.address } : null, customer: s.role === 'customer' ? { fullName: s.full_name } : null }; }
+      try { const s = await session(req); return { role: s.role, shop: s.role === 'shop' ? { name: s.name, country: s.country, city: s.city, address: s.address } : null, customer: s.role === 'customer' ? { email: s.email } : null }; }
       catch { return { role: null }; }
     },
     createShop: async (b, ip, req) => {
