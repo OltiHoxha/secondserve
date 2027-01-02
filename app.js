@@ -215,6 +215,53 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       if (token) await db.q('DELETE FROM sessions WHERE token_hash=$1', [hash(token).toString('hex')]);
       clearSession(res); return {};
     },
+    deleteCustomerAccount: async (b, ip, req, res) => {
+      const account = await session(req, 'customer');
+      await limit('customer-delete-account:' + account.customer_id, 3, 3600);
+      const [deleted] = await db.q(`WITH target AS MATERIALIZED (
+          SELECT id, email FROM customer_accounts WHERE id=$1 FOR UPDATE
+        ), removed_claims AS (
+          DELETE FROM claims c USING target t WHERE c.customer_id=t.id
+          RETURNING c.offer, c.collected
+        ), restored AS (
+          UPDATE offers o SET left_count=o.left_count+x.amount
+          FROM (SELECT offer, count(*)::int AS amount FROM removed_claims WHERE collected=false GROUP BY offer) x
+          WHERE o.id=x.offer AND o.until>now()
+          RETURNING o.id
+        ), removed_resets AS (
+          DELETE FROM customer_password_resets WHERE email=(SELECT email FROM target)
+        ), removed_pending AS (
+          DELETE FROM pending_customer_registrations WHERE email=(SELECT email FROM target)
+        ), removed_sessions AS (
+          DELETE FROM sessions WHERE customer_id=$1
+        ), removed_account AS (
+          DELETE FROM customer_accounts WHERE id=$1 RETURNING id
+        )
+        SELECT id FROM removed_account`, [account.customer_id]);
+      if (!deleted) throw 404;
+      clearSession(res);
+      return { deleted: true };
+    },
+    deleteShopAccount: async (b, ip, req, res) => {
+      const account = await session(req, 'shop');
+      await limit('shop-delete-account:' + account.shop_id, 3, 3600);
+      const [deleted] = await db.q(`WITH target AS MATERIALIZED (
+          SELECT id, name FROM shop_accounts WHERE id=$1 FOR UPDATE
+        ), removed_claims AS (
+          DELETE FROM claims WHERE offer IN (SELECT id FROM offers WHERE shop=(SELECT name FROM target))
+          RETURNING offer
+        ), removed_offers AS (
+          DELETE FROM offers WHERE shop=(SELECT name FROM target) RETURNING id
+        ), removed_sessions AS (
+          DELETE FROM sessions WHERE shop_id=$1
+        ), removed_account AS (
+          DELETE FROM shop_accounts WHERE id=$1 RETURNING id
+        )
+        SELECT id FROM removed_account`, [account.shop_id]);
+      if (!deleted) throw 404;
+      clearSession(res);
+      return { deleted: true };
+    },
     me: async (b, ip, req) => {
       try { const s = await session(req); return { role: s.role, shop: s.role === 'shop' ? { name: s.name, country: s.country, city: s.city, address: s.address } : null, customer: s.role === 'customer' && s.email ? { email: s.email, name: s.full_name || s.email.split('@')[0] } : null }; }
       catch { return { role: null }; }
