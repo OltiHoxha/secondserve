@@ -9,9 +9,27 @@ export function createHandler(db, { password, key, fetchFn = fetch }) {
   const count = async who => (await db.q(`SELECT count(*)::int AS n FROM hits WHERE who=$1 AND at > now() - interval '10 minutes'`, [who]))[0].n;
   const hit = who => db.q('INSERT INTO hits (who) VALUES ($1)', [who]);
   async function limit(who, max) {
-    if (await count(who) >= max) throw 429;
-    await hit(who);
-  }
+  const [row] = await db.q(
+    `INSERT INTO rate_limits (who, window_start, hits)
+     VALUES ($1, now(), 1)
+     ON CONFLICT (who) DO UPDATE
+     SET
+       hits = CASE
+         WHEN rate_limits.window_start <= now() - interval '10 minutes'
+         THEN 1
+         ELSE rate_limits.hits + 1
+       END,
+       window_start = CASE
+         WHEN rate_limits.window_start <= now() - interval '10 minutes'
+         THEN now()
+         ELSE rate_limits.window_start
+       END
+     RETURNING hits`,
+    [who]
+  );
+
+  if (row.hits > max) throw 429;
+}
    async function shop(b, ip) {
     if (!(password?.length >= 12)) throw 503;
     if (await count('bad' + ip) >= 5) throw 429;
