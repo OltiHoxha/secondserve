@@ -188,3 +188,11 @@ footer a{color:#24784f;font-weight:650}
 .code-digit:focus{border-color:#43a975;box-shadow:0 0 0 4px #43a97520,0 7px 18px #17372c10;transform:translateY(-2px)}
 .code-digit:read-only{background:#edf3eb;color:#526b60}
 @media(max-width:360px){.code-boxes{gap:5px}.code-digit{border-radius:10px}}
+
+
+/* Login verification and remembered-device controls */
+.remember-device{display:flex;align-items:flex-start;gap:11px;max-width:430px;padding:13px 15px;border:1px solid #cddfcf;border-radius:14px;background:#edf5ec;cursor:pointer}
+.remember-device input{flex:0 0 18px;width:18px;height:18px;margin:3px 0 0;accent-color:var(--forest)}
+.remember-device span{display:grid;gap:2px}
+.remember-device b{font-size:.9rem;color:var(--forest)}
+.remember-device small{font-size:.78rem;line-height:1.4;color:var(--ink-soft)}
