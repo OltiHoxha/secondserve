@@ -36,7 +36,7 @@ test('shop administration, email customer accounts, reservations and password re
     const registered = await post('registerCustomer', { name:'Test Customer', email:'test@example.com', password:customerPassword, confirmPassword:customerPassword });
     assert.equal(registered.status, 200);
     assert.equal((await registered.json()).verificationRequired, true);
-    const registrationCode = emailPayload.text.match(/\\b\\d{6}\\b/)[0];
+    const registrationCode = emailPayload.text.match(/\b\d{6}\b/)[0];
     const verified = await post('verifyCustomerRegistration', { email:'test@example.com', code:registrationCode });
     assert.equal(verified.status, 200);
     const customerCookie = verified.headers.get('set-cookie').split(';')[0];
@@ -44,7 +44,7 @@ test('shop administration, email customer accounts, reservations and password re
     const customerReservations = await post('customerReservations', {}, customerCookie);
     assert.equal(customerReservations.status, 200);
     assert.equal((await customerReservations.json()).reservations.length, 1);
-    assert.equal((await post('registerCustomer', { email:'another@example.com', password:customerPassword, confirmPassword:customerPassword })).status, 422);
+    assert.equal((await post('registerCustomer', { name:'Another Customer', email:'another@example.com', password:customerPassword, confirmPassword:customerPassword })).status, 422);
     assert.equal((await post('login', { role:'customer', email:'TEST@example.com', password:'customerpass123!' })).status, 401);
     assert.equal((await post('login', { role:'customer', email:'TEST@example.com', password:customerPassword })).status, 200);
     assert.equal((await post('requestPasswordReset', { email:'test@example.com' })).status, 200);
