@@ -166,7 +166,7 @@ async function shop(b, ip) {
     try {
       const url = new URL(req.url, 'http://x'), action = url.pathname.split('/').pop();
       if (req.method === 'GET' && action === 'offers') return send(200, {
-        offers: await db.q(`SELECT id, shop, country, city, address, title, about, allergens, price::float, left_count, until, photo IS NOT NULL AS has_photo FROM offers WHERE until > now() ORDER BY until LIMIT 200`),
+        offers: await db.q(`SELECT id, shop, country, city, address, title, about, allergens, price::float, left_count, until, photo IS NOT NULL AS has_photo FROM offers WHERE until > now() AND left_count > 0 ORDER BY until LIMIT 200`),
         saved: (await db.q('SELECT count(*)::int AS n FROM claims WHERE collected'))[0].n });
       if (req.method === 'GET' && action === 'photo') {
         const [row] = await db.q('SELECT photo FROM offers WHERE id=$1 AND until > now()', [Number(url.searchParams.get('id')) | 0]);
