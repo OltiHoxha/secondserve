@@ -17,7 +17,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
     const [row] = await db.q(`INSERT INTO rate_limits (who, window_start, hits) VALUES ($1, now(), 1)
       ON CONFLICT (who) DO UPDATE SET
       hits = CASE WHEN rate_limits.window_start <= now() - ($2 * interval '1 second') THEN 1 ELSE rate_limits.hits + 1 END,
-      window_start = CASE WHEN rate_limits.window_start <= now() - ($3 * interval '1 second') THEN now() ELSE rate_limits.window_start END
+      window_start = CASE WHEN rate_limits.window_start <= now() - ($2 * interval '1 second') THEN now() ELSE rate_limits.window_start END
       RETURNING hits`, [who, window]);
     if (row.hits > max) throw 429;
     if (Date.now() - lastRateLimitCleanup > 3600000) {
