@@ -9,13 +9,13 @@ type Listing = { id: number; shop: string; country: string; city: string; addres
 type SavedReservation = { id: number; code: string; shop: string; title: string; address: string; city: string; until: string; expires_at: string; time_zone: string; collected: boolean };
 type CustomerAccount = { email: string; name: string };
 
-const ERRORS: Record<number, string> = { 401: 'Incorrect login details or your session has expired.', 402: 'Your subscription has ended.', 404: 'Code not found or already used.', 413: 'That photo is too big.', 415: 'That photo could not be used.', 409: 'That email is already registered or the listing is gone.', 422: 'Choose a password different from your current password and one not used by another customer.', 429: 'Too many requests. Please wait before trying again.', 502: 'The verification email could not be sent. Check the SMTP settings in Vercel.', 503: 'This is not set up yet. Check the server settings.', 428: 'This account needs a verified email address before it can sign in. Ask the Resqo administrator to add one.' };
+const ERRORS: Record<number, string> = { 401: 'Të dhënat e hyrjes janë të pasakta ose sesioni ka skaduar.', 402: 'Abonimi juaj ka përfunduar.', 404: 'Kodi nuk u gjet ose është përdorur tashmë.', 413: 'Fotografia është shumë e madhe.', 415: 'Fotografia nuk mund të përdoret.', 409: 'Ky email është regjistruar tashmë ose oferta nuk është më e disponueshme.', 422: 'Zgjidhni një fjalëkalim që nuk e keni përdorur më parë.', 429: 'Shumë kërkesa. Ju lutemi prisni dhe provoni përsëri.', 502: 'Emaili i verifikimit nuk mund të dërgohej. Kontrolloni cilësimet e emailit.', 503: 'Shërbimi nuk është konfiguruar ende. Kontrolloni cilësimet e serverit.', 428: 'Kjo llogari duhet të ketë email të verifikuar. Kontaktoni administratorin e Resqo.' };
 async function api(action: string, body: object) {
   const res = await fetch('/api/' + action, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
-  if (!res) throw new Error('Could not connect. Check your internet connection and try again.');
+  if (!res) throw new Error('Lidhja dështoi. Kontrolloni internetin dhe provoni përsëri.');
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
-    const error = new Error(ERRORS[res.status] ?? 'That did not work. Check the fields and try again.') as Error & { status?: number; code?: string; retryAfter?: number };
+    const error = new Error(ERRORS[res.status] ?? 'Veprimi dështoi. Kontrolloni fushat dhe provoni përsëri.') as Error & { status?: number; code?: string; retryAfter?: number };
     Object.assign(error, { status: res.status, ...data });
     throw error;
   }
@@ -28,9 +28,9 @@ function tilt(e: PointerEvent<HTMLElement>) {
 
 // Shrinks the photo to a small JPEG, which also removes location data.
 async function shrink(file: File) {
-  if(file.size>8*1024*1024) throw new Error('Please choose an image smaller than 8 MB.');
+  if(file.size>8*1024*1024) throw new Error('Zgjidhni një fotografi më të vogël se 8 MB.');
   const img = await createImageBitmap(file);
-  if(img.width*img.height>40000000){img.close();throw new Error('This image is too large to process.');}
+  if(img.width*img.height>40000000){img.close();throw new Error('Fotografia është shumë e madhe për t’u përpunuar.');}
   const k = Math.min(1, 900 / Math.max(img.width, img.height)), c = document.createElement('canvas');
   c.width = img.width * k; c.height = img.height * k; c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
   const result=c.toDataURL('image/jpeg', .72).split(',')[1];img.close();return result;
@@ -51,12 +51,12 @@ function Card({ l, customer, onReserved }: { l: Listing; customer: boolean; onRe
   }
   return <article onPointerMove={tilt} onPointerLeave={e => (e.currentTarget.style.transform = '')}>
     {l.has_photo && <img src={`/api/photo?id=${l.id}`} alt={l.title} width="400" height="300" loading="lazy" />}<small>{l.shop}<br />{l.address}, {l.city}, Kosovë</small><span className="pickup-tag">VETËM TËRHEQJE</span><span className="item-type-tag">{l.item_type==='food'?'USHQIM':l.item_type==='clothing'?'VESHJE':'ARTIKULL'}</span><h3>{l.title}</h3><p>{l.about}</p>{l.item_type==='food'?<p className="fine">Alergjenët: {l.allergens||'Të padeklaruar'}</p>:<p className="fine">Gjendja: {{new:'I ri',good:'I mirë',used:'I përdorur',defective:'Me defekt'}[l.item_condition]||l.item_condition}{l.condition_notes?' · '+l.condition_notes:''}</p>}
-    <p className="price"><span className="current-price">€{l.price.toFixed(2)}</span>{l.original_price != null && l.original_price > l.price && <><del className="original-price">€{l.original_price.toFixed(2)}</del><span className="discount-badge">{Math.round((1 - l.price / l.original_price) * 100)}% OFF</span></>}<span className="price-meta">{l.left_count} në dispozicion · deri në {new Date(l.until).toLocaleTimeString('sq-XK', { hour: '2-digit', minute: '2-digit' })}</span></p>
+    <p className="price"><span className="current-price">€{l.price.toFixed(2)}</span>{l.original_price != null && l.original_price > l.price && <><del className="original-price">€{l.original_price.toFixed(2)}</del><span className="discount-badge">{Math.round((1 - l.price / l.original_price) * 100)}% ULJE</span></>}<span className="price-meta">{l.left_count} në dispozicion · deri në {new Date(l.until).toLocaleTimeString('sq-XK', { hour: '2-digit', minute: '2-digit' })}</span></p>
     <button onClick={reserve} disabled={busy || !l.left_count}>{l.left_count ? 'Rezervo' : 'Të gjitha u rezervuan'}</button>
     {msg && <p role="status"><b>{msg}</b></p>}</article>;
 }
 
-function ConfirmDialog({ open, title, description, confirmLabel = 'Delete permanently', busy = false, onCancel, onConfirm }: { open: boolean; title: string; description: string; confirmLabel?: string; busy?: boolean; onCancel: () => void; onConfirm: () => void }) {
+function ConfirmDialog({ open, title, description, confirmLabel = 'Fshi përgjithmonë', busy = false, onCancel, onConfirm }: { open: boolean; title: string; description: string; confirmLabel?: string; busy?: boolean; onCancel: () => void; onConfirm: () => void }) {
   useEffect(() => {
     if (!open) return;
     const close = (event: KeyboardEvent) => { if (event.key === 'Escape' && !busy) onCancel(); };
@@ -110,7 +110,7 @@ function SixDigitCodeInput({ code, setCode, readOnly = false }: { code: string; 
         value={code[index] || ''}
         readOnly={readOnly}
         required={index === 0}
-        aria-label={'Digit ' + (index + 1) + ' of 6'}
+        aria-label={'Shifra ' + (index + 1) + ' nga 6'}
         autoComplete={index === 0 ? 'one-time-code' : 'off'}
         onChange={event => updateDigit(index, event.target.value)}
         onKeyDown={event => {
@@ -132,7 +132,7 @@ function SixDigitCodeInput({ code, setCode, readOnly = false }: { code: string; 
 
 function PasswordField({ label, value, onChange, autoComplete, placeholder, minLength = 8 }: { label: string; value: string; onChange: (v: string) => void; autoComplete: string; placeholder?: string; minLength?: number }) {
   const [visible,setVisible]=useState(false);
-  return <label>{label}<span className="password-wrap"><input type={visible?'text':'password'} value={value} onChange={e=>onChange(e.target.value)} required minLength={minLength} maxLength={200} autoComplete={autoComplete} placeholder={placeholder}/><button className="password-eye" type="button" onClick={()=>setVisible(v=>!v)} aria-label={visible?'Hide password':'Show password'} title={visible?'Hide password':'Show password'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>{visible&&<path d="m4 4 16 16"/>}</svg></button></span></label>;
+  return <label>{label}<span className="password-wrap"><input type={visible?'text':'password'} value={value} onChange={e=>onChange(e.target.value)} required minLength={minLength} maxLength={200} autoComplete={autoComplete} placeholder={placeholder}/><button className="password-eye" type="button" onClick={()=>setVisible(v=>!v)} aria-label={visible?'Fshih fjalëkalimin':'Shfaq fjalëkalimin'} title={visible?'Fshih fjalëkalimin':'Shfaq fjalëkalimin'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>{visible&&<path d="m4 4 16 16"/>}</svg></button></span></label>;
 }
 
 function Customer({ account, onLogin }: { account: CustomerAccount | null; onLogin: (account: CustomerAccount | null) => void }) {
