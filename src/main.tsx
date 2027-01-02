@@ -16,7 +16,7 @@ async function api(action: string, body: object) {
   if (!res) throw new Error('Lidhja dështoi. Kontrolloni internetin dhe provoni përsëri.');
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
-    const error = new Error(ERRORS[res.status] ?? 'Veprimi dështoi. Kontrolloni fushat dhe provoni përsëri.') as Error & { status?: number; code?: string; retryAfter?: number };
+    const error = new Error(data.message || ERRORS[res.status] || 'Veprimi dështoi. Kontrolloni fushat dhe provoni përsëri.') as Error & { status?: number; code?: string; retryAfter?: number };
     Object.assign(error, { status: res.status, ...data });
     throw error;
   }
@@ -199,7 +199,7 @@ function Shop() {
   const login=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('login',{role:'shop',name,password});const me=await api('me',{});setAccount(me.shop);await refreshOffers();setPassword('');return 'Mirë se vini, '+me.shop.name+'.';})};
   const deleteListing=()=>{if(deleteOfferId===null)return;run(async()=>{await api('deleteMyOffer',{id:deleteOfferId});setDeleteOfferId(null);await refreshOffers();window.dispatchEvent(new Event('offers'));return 'Oferta u fshi.';});};
   const publish=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('publish',f);await refreshOffers();set({itemType:'food',itemCondition:'good',conditionNotes:'',title:'',about:'',allergens:'',originalPrice:'',price:'',count:'',minutes:'',photo:''});(e.target as HTMLFormElement).reset();window.dispatchEvent(new Event('offers'));return 'Oferta u publikua.';})};
-  const collect=(e:FormEvent)=>{e.preventDefault();run(async()=>{await api('collect',{code:pickupCode});setPickupCode('');return 'Tërheqja u konfirmua. Një produkt u shpëtua.';})};
+  const collect=(e:FormEvent)=>{e.preventDefault();run(async()=>{const result=await api('collect',{code:pickupCode});setPickupCode('');return result.listingRemoved?'Tërheqja u konfirmua. Oferta u fshi automatikisht pas tërheqjes së artikullit të fundit.':'Tërheqja u konfirmua. Një produkt u shpëtua.';})};
   const logout=()=>run(async()=>{await api('logout',{});setAccount(null);setMyOffers([]);return 'Dolët nga llogaria.';});
   const deleteAccount=()=>setConfirmDelete(true);
   const confirmShopDeletion=()=>{setConfirmDelete(false);run(async()=>{await api('deleteShopAccount',{});window.location.reload();return 'Llogaria dhe të dhënat e dyqanit u fshinë.';});};
@@ -273,9 +273,10 @@ function App() {
     catch (error) { alert((error as Error).message); }
     finally { setCancelingReservation(''); }
   };
-  const [country, setCountry] = useState('XK'), [city, setCity] = useState(''), places = usePlaces('XK');
-  const shown = data.offers.filter(l => l.country === 'XK' && (!city || l.city === city));
+  const [city, setCity] = useState(''), [shopFilter, setShopFilter] = useState(''), [shopOptions, setShopOptions] = useState<{name:string;city:string;address:string}[]>([]), places = usePlaces('XK');
+  const shown = data.offers.filter(l => l.country === 'XK' && (!city || l.city === city) && (!shopFilter || l.shop === shopFilter));
   useEffect(() => { api('me',{}).then(async r=>{if(r.role==='customer'&&r.customer){setCustomer(r.customer);const saved=await api('customerReservations',{});setReservations(saved.reservations);}}).catch(()=>{}); }, []);
+  useEffect(() => { fetch('/api/shops').then(r=>r.ok?r.json():null).then(result=>{if(result?.shops)setShopOptions(result.shops);}).catch(()=>{}); }, []);
   useEffect(() => {
     const load = () => fetch('/api/offers').then(r => r.ok ? r.json().then(set) : null).catch(() => {});
     load(); const timer = setInterval(() => !document.hidden && load(), 10000), soon = () => setTimeout(load, 300);
@@ -338,7 +339,7 @@ function App() {
       {customer && <div className="reservations" aria-live="polite"><h2>Rezervimet tuaja</h2>{reservations.length===0&&<p className="fine">Nuk keni ende rezervime.</p>}
         {reservations.map(r => <article key={r.code}><h3>{r.title}</h3><p>{r.shop} · {r.address}, {r.city}</p><p><b>Kodi i tërheqjes: <span>{r.code}</span></b></p><p className="fine">{r.collected?'U tërhoq':`Vlen vetëm më ${new Intl.DateTimeFormat('sq-XK',{timeZone:r.time_zone,dateStyle:'medium'}).format(new Date(new Date(r.expires_at).getTime()-1))} — tërhiqeni deri në 23:59 (${r.time_zone}).`}</p>{!r.collected && new Date(r.expires_at)>new Date() && <button type="button" className="cancel-reservation" disabled={!!cancelingReservation} onClick={()=>cancelReservation(r.code)}>{cancelingReservation===r.code?'Duke anuluar…':'Anulo rezervimin'}</button>}</article>)}
       </div>}
-      <h2>Ofertat e disponueshme</h2><p className="pickup-reminder"><strong>Rezervimet janë për tërheqje fizike.</strong> Resqo nuk ofron dërgesë. Produktin duhet ta merrni në adresën e shfaqur të dyqanit.</p><p>Produkte të shpëtuara deri tani: {data.saved}</p>
+      <h2>Ofertat e disponueshme</h2><p className="pickup-reminder"><strong>Rezervimet janë për tërheqje fizike.</strong> Resqo nuk ofron dërgesë. Produktin duhet ta merrni në adresën e shfaqur të dyqanit. Rezervoni vetëm nëse planifikoni ta merrni produktin; mosparaqitjet e përsëritura mund të kufizojnë përkohësisht rezervimet.</p><p>Produkte të shpëtuara deri tani: {data.saved}</p>
       <button type="button" onClick={() => setListingsVisible(v => !v)} aria-expanded={listingsVisible} aria-controls="available-listings">{listingsVisible ? 'Fshih ofertat' : `Shfaq ofertat (${shown.length})`}</button>
       {listingsVisible && <>
         <div className="filters"><Dropdown label="Shteti" options={[[ 'XK', 'Kosovë' ]]} value="XK" onChange={() => {}} />
