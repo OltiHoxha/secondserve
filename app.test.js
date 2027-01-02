@@ -74,6 +74,7 @@ test('email verification protects customer, shop and admin logins; remembered de
     assert.equal(shopLogin.status, 200);
     assert.equal((await shopLogin.json()).verificationRequired, undefined);
     const shopCookie = sessionCookie(shopLogin);
+    console.log('shop login debug', { shopCookie, cookies: cookieHeader(shopLogin), sessions: await db.q('SELECT role,shop_id,mfa_verified,expires_at FROM sessions') });
     assert.ok(shopCookie.startsWith('resqo_session='));
 
     const listing = { title: 'Bread', about: 'Fresh.', allergens: 'gluten', price: '2', count: '2', minutes: '20' };
@@ -191,6 +192,7 @@ test('customer and shop account deletion removes related data and restores uncol
     const shopLogin = await loginAndVerify({ role: 'shop', name: 'Deletion Test Shop', password: 'ShopPassword123!' });
     assert.equal(shopLogin.status, 200);
     const shopCookie = sessionCookie(shopLogin);
+    console.log('deletion shop login debug', { shopCookie, cookies: cookieHeader(shopLogin), sessions: await db.q('SELECT role,shop_id,mfa_verified,expires_at FROM sessions') });
 
     assert.equal((await post('publish', {
       title: 'Test bread', about: 'Fresh bread', allergens: 'gluten',
