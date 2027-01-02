@@ -342,8 +342,8 @@ function App() {
       <h2>Ofertat e disponueshme</h2><p className="pickup-reminder"><strong>Rezervimet janë për tërheqje fizike.</strong> Resqo nuk ofron dërgesë. Produktin duhet ta merrni në adresën e shfaqur të dyqanit. Rezervoni vetëm nëse planifikoni ta merrni produktin; mosparaqitjet e përsëritura mund të kufizojnë përkohësisht rezervimet.</p><p>Produkte të shpëtuara deri tani: {data.saved}</p>
       <button type="button" onClick={() => setListingsVisible(v => !v)} aria-expanded={listingsVisible} aria-controls="available-listings">{listingsVisible ? 'Fshih ofertat' : `Shfaq ofertat (${shown.length})`}</button>
       {listingsVisible && <>
-        <div className="filters"><Dropdown label="Shteti" options={[[ 'XK', 'Kosovë' ]]} value="XK" onChange={() => {}} />
-        <Dropdown label="Qyteti" options={[['', 'Të gjitha qytetet'], ...places.cities]} value={city} custom disabled={!country} onChange={setCity} /></div>
+        <div className="filters"><Dropdown label="Dyqani" options={[['', 'Të gjitha dyqanet'], ...shopOptions.map(shop=>[shop.name, `${shop.name} · ${shop.address}`] as [string,string])]} value={shopFilter} onChange={setShopFilter} />
+        <Dropdown label="Zona / qyteti" options={[['', 'Të gjitha zonat'], ...places.cities]} value={city} custom onChange={setCity} /></div>
         <div id="available-listings" className="grid">{shown.map(l => <Card key={l.id} l={l} customer={!!customer} onReserved={refreshReservations} />)}</div>{!shown.length && <p>Aktualisht nuk ka oferta të publikuara.</p>}
       </>}
     </section>
