@@ -59,10 +59,10 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, resen
       if (b.role === 'customer') {
         const email = text(b.email, 254)?.toLowerCase();
         if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || typeof b.password !== 'string') throw 400;
-        const [account] = await db.q('SELECT id, email, password_hash FROM customer_accounts WHERE lower(email)=lower($1)', [email]);
+        const [account] = await db.q('SELECT id, email, full_name, password_hash FROM customer_accounts WHERE lower(email)=lower($1)', [email]);
         if (!account || !(await verifyPassword(b.password, account.password_hash))) { await hit('badcustomerlogin' + ip); throw 401; }
         await issueSession(res, 'customer', null, account.id);
-        return { role: 'customer', customer: { email: account.email } };
+        return { role: 'customer', customer: { email: account.email, name: account.full_name || account.email.split('@')[0] } };
       }
       const username = text(b.name, 60);
       if (!username || typeof b.password !== 'string') throw 400;
@@ -74,16 +74,17 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, resen
     registerCustomer: async (b, ip, req, res) => {
       await limit('customer-register' + ip, 5);
       if (!customerPasswordSecret || customerPasswordSecret.length < 32) throw 503;
+      const name = text(b.name, 80);
       const email = text(b.email, 254)?.toLowerCase();
-      if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || typeof b.password !== 'string' || b.password.length < 8 || b.password.length > 200 || b.password !== b.confirmPassword) throw 400;
+      if (!name || !email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || typeof b.password !== 'string' || b.password.length < 8 || b.password.length > 200 || b.password !== b.confirmPassword) throw 400;
       const fingerprint = customerPasswordFingerprint(b.password);
       const [existing] = await db.q('SELECT id FROM customer_accounts WHERE lower(email)=lower($1)', [email]);
       if (existing) throw 409;
       const [samePassword] = await db.q('SELECT id FROM customer_accounts WHERE password_fingerprint=$1', [fingerprint]);
       if (samePassword) throw 422;
-      const [created] = await db.q('INSERT INTO customer_accounts (email,full_name,password_hash,password_fingerprint) VALUES ($1,NULL,$2,$3) RETURNING id', [email, await passwordHash(b.password), fingerprint]);
+      const [created] = await db.q('INSERT INTO customer_accounts (email,full_name,password_hash,password_fingerprint) VALUES ($1,$2,$3,$4) RETURNING id', [email, name, await passwordHash(b.password), fingerprint]);
       await issueSession(res, 'customer', null, created.id);
-      return { role: 'customer', customer: { email } };
+      return { role: 'customer', customer: { email, name } };
     },
     requestPasswordReset: async (b, ip) => {
       await limit('password-reset-request:' + ip, 10);
@@ -150,7 +151,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, resen
       clearSession(res); return {};
     },
     me: async (b, ip, req) => {
-      try { const s = await session(req); return { role: s.role, shop: s.role === 'shop' ? { name: s.name, country: s.country, city: s.city, address: s.address } : null, customer: s.role === 'customer' && s.email ? { email: s.email } : null }; }
+      try { const s = await session(req); return { role: s.role, shop: s.role === 'shop' ? { name: s.name, country: s.country, city: s.city, address: s.address } : null, customer: s.role === 'customer' && s.email ? { email: s.email, name: s.full_name || s.email.split('@')[0] } : null }; }
       catch { return { role: null }; }
     },
     createShop: async (b, ip, req) => {
