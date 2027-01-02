@@ -74,3 +74,73 @@ test('shop administration, email customer accounts, reservations and password re
     await db.close();
   }
 });
+
+
+test('customer and shop account deletion removes related data and restores uncollected stock', async () => {
+  const adminPassword = 'a'.repeat(32);
+  const db = await openDb('', null);
+  let emailPayload;
+  const app = createServer(createHandler(db, {
+    adminPassword,
+    customerPasswordSecret: 'c'.repeat(64),
+    smtpUser: 'test@gmail.com',
+    smtpPass: 'app-password',
+    smtpFrom: 'Resqo <test@gmail.com>',
+    sendEmailFn: async payload => { emailPayload = payload; }
+  })).listen(0);
+  await new Promise(resolve => app.once('listening', resolve));
+  const base = 'http://127.0.0.1:' + app.address().port + '/api/';
+  const post = (action, body, cookie) => fetch(base + action, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
+    body: JSON.stringify(body)
+  });
+  try {
+    const admin = await post('login', { role: 'admin', password: adminPassword });
+    assert.equal(admin.status, 200);
+    const adminCookie = admin.headers.get('set-cookie').split(';')[0];
+
+    assert.equal((await post('createShop', {
+      name: 'Deletion Test Shop', password: 'ShopPassword123!',
+      country: 'XK', city: 'Pristina', address: 'Test Street 1'
+    }, adminCookie)).status, 200);
+    const shopLogin = await post('login', {
+      role: 'shop', name: 'Deletion Test Shop', password: 'ShopPassword123!'
+    });
+    assert.equal(shopLogin.status, 200);
+    const shopCookie = shopLogin.headers.get('set-cookie').split(';')[0];
+
+    assert.equal((await post('publish', {
+      title: 'Test bread', about: 'Fresh bread', allergens: 'gluten',
+      price: '1', count: '2', minutes: '60'
+    }, shopCookie)).status, 200);
+
+    assert.equal((await post('registerCustomer', {
+      name: 'Deletion Test Customer', email: 'delete-test@example.com',
+      password: 'CustomerPassword123!', confirmPassword: 'CustomerPassword123!'
+    })).status, 200);
+    const registrationCode = emailPayload.text.match(/\\b\\d{6}\\b/)[0];
+    const verified = await post('verifyCustomerRegistration', {
+      email: 'delete-test@example.com', code: registrationCode
+    });
+    assert.equal(verified.status, 200);
+    const customerCookie = verified.headers.get('set-cookie').split(';')[0];
+
+    assert.equal((await post('reserve', { id: 1 }, customerCookie)).status, 200);
+    assert.equal((await post('deleteCustomerAccount', {}, customerCookie)).status, 200);
+    assert.equal((await post('customerReservations', {}, customerCookie)).status, 401);
+    assert.equal((await db.q('SELECT id FROM customer_accounts WHERE email=$1', ['delete-test@example.com'])).length, 0);
+    assert.equal((await db.q('SELECT count(*)::int AS n FROM claims'))[0].n, 0);
+    assert.equal((await db.q('SELECT left_count FROM offers WHERE id=1'))[0].left_count, 2);
+
+    assert.equal((await post('deleteShopAccount', {}, shopCookie)).status, 200);
+    assert.equal((await post('myOffers', {}, shopCookie)).status, 401);
+    assert.equal((await db.q('SELECT id FROM shop_accounts WHERE name=$1', ['Deletion Test Shop'])).length, 0);
+    assert.equal((await db.q('SELECT id FROM offers WHERE shop=$1', ['Deletion Test Shop'])).length, 0);
+    assert.equal((await db.q('SELECT count(*)::int AS n FROM sessions'))[0].n, 1); // Admin session remains.
+  } finally {
+    app.closeAllConnections();
+    await new Promise(resolve => app.close(resolve));
+    await db.close();
+  }
+});
