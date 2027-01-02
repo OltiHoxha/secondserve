@@ -130,10 +130,6 @@ export async function openDb(url = process.env.DATABASE_URL, dir = 'data') {
     await query(sql);
   }
 
-  await query(`
-    DELETE FROM rate_limits
-    WHERE window_start < now() - interval '1 day'
-  `);
 
   return {
     q: async (s, a) => (await query(s, a)).rows,
