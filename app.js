@@ -54,6 +54,9 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
     return row;
   }
   async function issueSession(res, role, shopId = null, customerId = null) {
+    if (role === 'customer') await db.q(`DELETE FROM sessions WHERE customer_id=$1 AND token_hash IN (SELECT token_hash FROM sessions WHERE customer_id=$1 ORDER BY created_at DESC OFFSET 4)`, [customerId]);
+    else if (role === 'shop') await db.q(`DELETE FROM sessions WHERE shop_id=$1 AND token_hash IN (SELECT token_hash FROM sessions WHERE shop_id=$1 ORDER BY created_at DESC OFFSET 4)`, [shopId]);
+    else await db.q(`DELETE FROM sessions WHERE role='admin' AND token_hash IN (SELECT token_hash FROM sessions WHERE role='admin' ORDER BY created_at DESC OFFSET 4)`);
     const token = randomBytes(32).toString('base64url');
     await db.q('INSERT INTO sessions (token_hash, role, shop_id, customer_id, expires_at) VALUES ($1,$2,$3,$4,now()+interval \'7 days\')', [hash(token).toString('hex'), role, shopId, customerId]);
     res.setHeader('Set-Cookie', `${cookieName}=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${sessionDays * 86400}`);
