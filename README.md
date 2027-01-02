@@ -1,4 +1,4 @@
-# SecondServe
+# Resqo
 Shops publish unsold food with a photo; people reserve it with a pickup code.
 
 Local: copy .env.example to .env, then `npm install`, `npm run build`, `npm start`. Node 22.
