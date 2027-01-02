@@ -16,7 +16,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
     const window = Math.max(1, Math.min(86400, Number(windowSeconds) || 600));
     const [row] = await db.q(`INSERT INTO rate_limits (who, window_start, hits) VALUES ($1, now(), 1)
       ON CONFLICT (who) DO UPDATE SET
-      hits = CASE WHEN rate_limits.window_start <= now() - ($3 * interval '1 second') THEN 1 ELSE rate_limits.hits + 1 END,
+      hits = CASE WHEN rate_limits.window_start <= now() - ($2 * interval '1 second') THEN 1 ELSE rate_limits.hits + 1 END,
       window_start = CASE WHEN rate_limits.window_start <= now() - ($3 * interval '1 second') THEN now() ELSE rate_limits.window_start END
       RETURNING hits`, [who, window]);
     if (row.hits > max) throw 429;
@@ -29,7 +29,11 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
     const candidate = process.env.VERCEL ? String(req.headers['x-real-ip'] || '') : String(req.socket?.remoteAddress || '');
     return isIP(candidate) ? candidate : 'unknown';
   };
-  const getCookie = req => Object.fromEntries((req.headers.cookie || '').split(';').map(x => x.trim().split('=').map(decodeURIComponent)))[cookieName];
+  const getCookie = req => {
+    const item=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(cookieName+'='));
+    if(!item) return null;
+    try { return decodeURIComponent(item.slice(cookieName.length+1)); } catch { return null; }
+  };
   async function session(req, role) {
     const token = getCookie(req);
     if (!token) throw 401;
@@ -110,7 +114,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       if (!pending) throw 401;
       const supplied=createHmac('sha256',customerPasswordSecret).update('registration:'+code).digest('hex');
       const expected=Buffer.from(pending.code_hash,'hex'),actual=Buffer.from(supplied,'hex');
-      if(expected.length!==actual.length||!timingSafeEqual(expected,actual)){await db.q('UPDATE pending_customer_registrations SET attempts=attempts+1 WHERE email=$1',[email]);throw 401;}
+      if(expected.length!==actual.length||!timingSafeEqual(expected,actual)){await db.q('UPDATE pending_customer_registrations SET attempts=LEAST(attempts+1,5) WHERE email=$1 AND attempts<5',[email]);throw 401;}
       const [created]=await db.q("WITH pending AS (DELETE FROM pending_customer_registrations WHERE email=$1 AND code_hash=$2 AND expires_at>now() AND attempts<5 RETURNING email,full_name,password_hash,password_fingerprint) INSERT INTO customer_accounts (email,full_name,password_hash,password_fingerprint) SELECT email,full_name,password_hash,password_fingerprint FROM pending RETURNING id",[email,pending.code_hash]);
       if(!created) throw 401;
       await issueSession(res,'customer',null,created.id);
@@ -150,7 +154,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
       const supplied=createHmac('sha256',customerPasswordSecret).update('password-reset:'+code).digest('hex');
       const expected=Buffer.from(reset.code_hash,'hex'),actual=Buffer.from(supplied,'hex');
       if(expected.length!==actual.length||!timingSafeEqual(expected,actual)){
-        await db.q('UPDATE customer_password_resets SET attempts=attempts+1 WHERE email=$1',[email]);
+        await db.q('UPDATE customer_password_resets SET attempts=LEAST(attempts+1,5) WHERE email=$1 AND attempts<5',[email]);
         throw 401;
       }
       return {verified:true};
@@ -194,6 +198,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
     },
     createShop: async (b, ip, req) => {
       await session(req, 'admin');
+      await limit('create-shop:' + ip, 20, 600);
       const name=text(b.name,60), country=Object.hasOwn(countries,b.country)?b.country:null, city=text(b.city,100), address=text(b.address,120);
       if (!name || !country || !city || !address || typeof b.password!=='string' || b.password.length<12 || b.password.length>200) throw 400;
       const [existing]=await db.q('SELECT id FROM shop_accounts WHERE lower(name)=lower($1)',[name]);
@@ -203,6 +208,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
     },
     adminShops: async (b, ip, req) => {
       await session(req,'admin');
+      await limit('admin-list-shops:' + ip, 60, 600);
       return { shops: await db.q('SELECT id,name,country,city,address,active,created_at FROM shop_accounts ORDER BY name') };
     },
     setShopActive: async (b, ip, req) => {
@@ -228,6 +234,7 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
     },
     adminOffers: async (b, ip, req) => {
       await session(req,'admin');
+      await limit('admin-list-offers:' + ip, 60, 600);
       return { offers: await db.q('SELECT id,shop,country,city,address,title,price::float,left_count,until FROM offers WHERE until>now() ORDER BY until DESC LIMIT 500') };
     },
     deleteOffer: async (b, ip, req) => {
@@ -244,14 +251,17 @@ export function createHandler(db, { adminPassword, customerPasswordSecret, smtpH
     },
     reserve: async (b, ip, req) => {
       const account = await session(req, 'customer');
+      await limit('reserve-customer:' + account.customer_id, 20, 600);
+      const offerId=Number(b.id); if(!Number.isSafeInteger(offerId)||offerId<1) throw 400;
       const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
       const code=Array.from({length:8},()=>chars[randomInt(chars.length)]).join('');
       const [row]=await db.q(`WITH taken AS (UPDATE offers SET left_count=left_count-1 WHERE id=$1 AND left_count>0 AND until>now() RETURNING id)
-        INSERT INTO claims (code,offer,customer_id) SELECT $2,id,$3 FROM taken RETURNING code`,[b.id|0,code,account.customer_id]);
+        INSERT INTO claims (code,offer,customer_id) SELECT $2,id,$3 FROM taken RETURNING code`,[offerId,code,account.customer_id]);
       if(!row) throw 409; return row;
     },
     publish: async (b, ip, req) => {
       const account=await session(req,'shop');
+      await limit('publish-shop:' + account.shop_id, 20, 600);
       const v=[account.name,account.country,account.city,account.address,text(b.title,60),text(b.about,200),text(b.allergens,100)];
       const price=Number(b.price),n=Number(b.count),minutes=Number(b.minutes);
       if(v.includes(null)||b.price===''||!(price>=0&&price<1000000)||!Number.isInteger(n)||n<1||n>50||!Number.isInteger(minutes)||minutes<5||minutes>1440) throw 400;
