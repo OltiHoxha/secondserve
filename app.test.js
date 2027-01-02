@@ -71,6 +71,11 @@ test('email verification protects customer, shop and admin logins; remembered de
       country: 'XK', city: 'Pristina', address: 'Rr. B 1'
     }, adminCookie);
     assert.equal(created.status, 200);
+    const publicShopDirectory = await fetch(base + 'shops');
+    assert.equal(publicShopDirectory.status, 200);
+    const directoryShops = (await publicShopDirectory.json()).shops;
+    assert.ok(directoryShops.some(shop => shop.name === 'Furra' && shop.address === 'Rr. B 1'));
+    assert.equal(Object.hasOwn(directoryShops[0], 'password_hash'), false);
     const hostileShopName = "Shop'); DROP TABLE offers; --";
     assert.equal((await post('createShop', { name: hostileShopName, password: shopPassword, country: 'XK', city: 'Pristina', address: 'Test 2' }, adminCookie)).status, 200);
     assert.equal((await db.q('SELECT name FROM shop_accounts WHERE name=$1', [hostileShopName]))[0].name, hostileShopName);
