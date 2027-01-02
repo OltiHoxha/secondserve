@@ -30,20 +30,46 @@ export function createHandler(db, { password, key, fetchFn = fetch }) {
 
   if (row.hits > max) throw 429;
 }
-   async function shop(b, ip) {
-    if (!(password?.length >= 12)) throw 503;
-    if (await count('bad' + ip) >= 5) throw 429;
-    const list = password.includes('|') ? password.split(';') : ['||' + password];
-    for (const entry of list) {
-      const [name, paidUntil, secret] = entry.split('|').map(x => x.trim());
-      if (secret?.length >= 12 && timingSafeEqual(hash(b.password), hash(secret))) {
-        if (paidUntil && !(Date.now() < Date.parse(paidUntil) + 86400000)) throw 402;
-        return name || null;
-      }
+  
+async function shop(b, ip) {
+  if (!(password?.length >= 12)) throw 503;
+
+  if (await count('bad' + ip) >= 5) throw 429;
+
+  // Only accept individually configured shop accounts.
+  const list = password.split(';');
+
+  for (const entry of list) {
+    const parts = entry.split('|').map(x => x.trim());
+
+    if (parts.length !== 3) throw 503;
+
+    const [name, paidUntil, secret] = parts;
+
+    if (!name || !paidUntil || secret.length < 12) throw 503;
+
+    // Validate the expiry date.
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(paidUntil)) throw 503;
+
+    const expiry = Date.parse(`${paidUntil}T23:59:59.999Z`);
+
+    if (
+      !Number.isFinite(expiry) ||
+      new Date(expiry).toISOString().slice(0, 10) !== paidUntil
+    ) throw 503;
+
+    // Check the shop's individual password.
+    if (timingSafeEqual(hash(b.password), hash(secret))) {
+      if (Date.now() > expiry) throw 402;
+
+      return name;
     }
-    await hit('bad' + ip);
-    throw 401;
   }
+
+  await hit('bad' + ip);
+  throw 401;
+}
+
   const routes = {
     reserve: async (b, ip) => {
   await limit('r' + ip, 5);
