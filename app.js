@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomInt, timingSafeEqual, scrypt as scryptCallback } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual, scrypt as scryptCallback } from 'node:crypto';
 import { promisify } from 'node:util';
 import { countries } from 'countries-list';
 const scrypt = promisify(scryptCallback);
@@ -22,15 +22,16 @@ export function createHandler(db, { adminPassword, key, fetchFn = fetch }) {
   async function session(req, role) {
     const token = getCookie(req);
     if (!token) throw 401;
-    const [row] = await db.q(`SELECT s.role, s.shop_id, a.name, a.country, a.city, a.address
+    const [row] = await db.q(`SELECT s.role, s.shop_id, s.customer_id, a.name, a.country, a.city, a.address, c.full_name
       FROM sessions s LEFT JOIN shop_accounts a ON a.id=s.shop_id
-      WHERE s.token_hash=$1 AND s.expires_at > now() AND (s.role='admin' OR a.active=true)`, [hash(token).toString('hex')]);
+      LEFT JOIN customer_accounts c ON c.id=s.customer_id
+      WHERE s.token_hash=$1 AND s.expires_at > now() AND (s.role='admin' OR (s.role='shop' AND a.active=true) OR (s.role='customer' AND c.id IS NOT NULL))`, [hash(token).toString('hex')]);
     if (!row || (role && row.role !== role)) throw 401;
     return row;
   }
-  async function issueSession(res, role, shopId = null) {
+  async function issueSession(res, role, shopId = null, customerId = null) {
     const token = randomBytes(32).toString('base64url');
-    await db.q('INSERT INTO sessions (token_hash, role, shop_id, expires_at) VALUES ($1,$2,$3,now()+interval \'7 days\')', [hash(token).toString('hex'), role, shopId]);
+    await db.q('INSERT INTO sessions (token_hash, role, shop_id, customer_id, expires_at) VALUES ($1,$2,$3,$4,now()+interval \'7 days\')', [hash(token).toString('hex'), role, shopId, customerId]);
     res.setHeader('Set-Cookie', `${cookieName}=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${sessionDays * 86400}`);
   }
   const clearSession = res => res.setHeader('Set-Cookie', `${cookieName}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`);
@@ -40,6 +41,7 @@ export function createHandler(db, { adminPassword, key, fetchFn = fetch }) {
     const actual = await scrypt(String(password), salt, 64);
     return timingSafeEqual(actual, Buffer.from(expected, 'hex'));
   }
+  const customerPasswordFingerprint = password => createHmac('sha256', String(adminPassword || '')).update(password).digest('hex');
   const passwordHash = async password => {
     const salt = randomBytes(16).toString('hex');
     return salt + ':' + (await scrypt(password, salt, 64)).toString('hex');
@@ -54,6 +56,14 @@ export function createHandler(db, { adminPassword, key, fetchFn = fetch }) {
         await issueSession(res, 'admin');
         return { role: 'admin' };
       }
+      if (b.role === 'customer') {
+        const fullName = text(b.fullName, 100);
+        if (!fullName || fullName.split(/\s+/).length < 2 || typeof b.password !== 'string') throw 400;
+        const [account] = await db.q('SELECT id, full_name, password_hash FROM customer_accounts WHERE lower(full_name)=lower($1)', [fullName]);
+        if (!account || !(await verifyPassword(b.password, account.password_hash))) { await hit('badcustomerlogin' + ip); throw 401; }
+        await issueSession(res, 'customer', null, account.id);
+        return { role: 'customer', customer: { fullName: account.full_name } };
+      }
       const username = text(b.name, 60);
       if (!username || typeof b.password !== 'string') throw 400;
       const [account] = await db.q('SELECT id, password_hash FROM shop_accounts WHERE lower(name)=lower($1) AND active=true', [username]);
@@ -61,13 +71,27 @@ export function createHandler(db, { adminPassword, key, fetchFn = fetch }) {
       await issueSession(res, 'shop', account.id);
       return { role: 'shop' };
     },
+    registerCustomer: async (b, ip, req, res) => {
+      await limit('customer-register' + ip, 5);
+      if (!adminPassword || adminPassword.length < 16) throw 503;
+      const fullName = text(b.fullName, 100);
+      if (!fullName || fullName.split(/\s+/).length < 2 || typeof b.password !== 'string' || b.password.length < 8 || b.password.length > 200) throw 400;
+      const fingerprint = customerPasswordFingerprint(b.password);
+      const [existing] = await db.q('SELECT id FROM customer_accounts WHERE lower(full_name)=lower($1)', [fullName]);
+      if (existing) throw 409;
+      const [samePassword] = await db.q('SELECT id FROM customer_accounts WHERE password_fingerprint=$1', [fingerprint]);
+      if (samePassword) throw 422;
+      const [created] = await db.q('INSERT INTO customer_accounts (full_name,password_hash,password_fingerprint) VALUES ($1,$2,$3) RETURNING id', [fullName, await passwordHash(b.password), fingerprint]);
+      await issueSession(res, 'customer', null, created.id);
+      return { role: 'customer', customer: { fullName } };
+    },
     logout: async (b, ip, req, res) => {
       const token = getCookie(req);
       if (token) await db.q('DELETE FROM sessions WHERE token_hash=$1', [hash(token).toString('hex')]);
       clearSession(res); return {};
     },
     me: async (b, ip, req) => {
-      try { const s = await session(req); return { role: s.role, shop: s.role === 'shop' ? { name: s.name, country: s.country, city: s.city, address: s.address } : null }; }
+      try { const s = await session(req); return { role: s.role, shop: s.role === 'shop' ? { name: s.name, country: s.country, city: s.city, address: s.address } : null, customer: s.role === 'customer' ? { fullName: s.full_name } : null }; }
       catch { return { role: null }; }
     },
     createShop: async (b, ip, req) => {
@@ -116,11 +140,16 @@ export function createHandler(db, { adminPassword, key, fetchFn = fetch }) {
       if(!rows.length) throw 404;
       return {};
     },
-    reserve: async b => {
+    customerReservations: async (b, ip, req) => {
+      const account = await session(req, 'customer');
+      return { reservations: await db.q(`SELECT c.code, c.collected, o.id, o.shop, o.title, o.address, o.city, o.until FROM claims c JOIN offers o ON o.id=c.offer WHERE c.customer_id=$1 ORDER BY c.created_at DESC`, [account.customer_id]) };
+    },
+    reserve: async (b, ip, req) => {
+      const account = await session(req, 'customer');
       const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
       const code=Array.from({length:8},()=>chars[randomInt(chars.length)]).join('');
       const [row]=await db.q(`WITH taken AS (UPDATE offers SET left_count=left_count-1 WHERE id=$1 AND left_count>0 AND until>now() RETURNING id)
-        INSERT INTO claims (code,offer) SELECT $2,id FROM taken RETURNING code`,[b.id|0,code]);
+        INSERT INTO claims (code,offer,customer_id) SELECT $2,id,$3 FROM taken RETURNING code`,[b.id|0,code,account.customer_id]);
       if(!row) throw 409; return row;
     },
     publish: async (b, ip, req) => {
