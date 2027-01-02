@@ -119,7 +119,7 @@ test('customer and shop account deletion removes related data and restores uncol
       name: 'Deletion Test Customer', email: 'delete-test@example.com',
       password: 'CustomerPassword123!', confirmPassword: 'CustomerPassword123!'
     })).status, 200);
-    const registrationCode = emailPayload.text.match(/\\b\\d{6}\\b/)[0];
+    const registrationCode = emailPayload.text.match(/\b\d{6}\b/)[0];
     const verified = await post('verifyCustomerRegistration', {
       email: 'delete-test@example.com', code: registrationCode
     });
