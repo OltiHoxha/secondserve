@@ -14,7 +14,7 @@ export function Dropdown({ label, options, value, onChange, disabled, custom }: 
     const outside = (e: Event) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
     document.addEventListener('pointerdown', outside); return () => document.removeEventListener('pointerdown', outside);
   }, []);
-  return <div className="drop" ref={root}><span id={id}>{label}</span>
+  return <div className={"drop" + (open ? " open" : "")} ref={root}><span id={id}>{label}</span>
     <button type="button" ref={button} className="trigger" aria-haspopup="listbox" aria-expanded={open} aria-label={label} disabled={disabled} onClick={() => { setOpen(!open); setSearch(''); setActive(0); }}>
       {options.find(o => o[0] === value)?.[1] ?? (value || 'Zgjidhni')}</button>
     {open && <div className="panel"><input autoFocus role="combobox" aria-expanded="true" aria-controls={id + 'list'} aria-activedescendant={`${id}-${active}`} aria-label={'Kërko ' + label} placeholder="Shkruani për të kërkuar" value={search}
