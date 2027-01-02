@@ -491,6 +491,7 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
       const [row]=await db.q(`UPDATE claims SET collected=true WHERE code=$1 AND NOT collected
         AND expires_at>now() AND offer IN (SELECT id FROM offers WHERE shop=$2) RETURNING code`,[code,account.name]);
       if(!row) throw 404;
+      await db.q("UPDATE platform_stats SET value=value+1 WHERE key='rescued_meals'");
       return {};
     }
   };
@@ -509,7 +510,7 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
       await limit('api-global:' + ip, 180, 60);
       if(req.method==='GET'&&action==='offers'){
         await limit('api-offers:' + ip, 60, 60);
-        return send(200,{offers:await db.q(`SELECT id,shop,country,city,address,title,about,allergens,price::float,left_count,until,photo IS NOT NULL AS has_photo FROM offers WHERE until>now() AND deleted_at IS NULL ORDER BY until LIMIT 200`),saved:(await db.q('SELECT count(*)::int AS n FROM claims WHERE collected'))[0].n});
+        return send(200,{offers:await db.q(`SELECT id,shop,country,city,address,title,about,allergens,price::float,left_count,until,photo IS NOT NULL AS has_photo FROM offers WHERE until>now() AND deleted_at IS NULL ORDER BY until LIMIT 200`),saved:Number((await db.q("SELECT value FROM platform_stats WHERE key='rescued_meals'"))[0]?.value||0)});
       }
       if(req.method==='GET'&&action==='photo'){
         await limit('api-photo:' + ip, 90, 60);
