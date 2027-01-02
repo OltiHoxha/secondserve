@@ -122,6 +122,10 @@ test('email verification protects customer, shop and admin logins; remembered de
     const rememberedCustomer = await post('login', { role: 'customer', email: 'test@example.com', password: customerPassword }, customerDevice);
     assert.equal(rememberedCustomer.status, 200);
     assert.equal((await rememberedCustomer.json()).verificationRequired, undefined);
+    assert.equal((await post('forgetDevices', {}, customerLoginCookie)).status, 200);
+    const afterRevocation = await post('login', { role: 'customer', email: 'test@example.com', password: customerPassword }, customerDevice);
+    assert.equal(afterRevocation.status, 200);
+    assert.equal((await afterRevocation.json()).verificationRequired, true);
 
     assert.equal((await post('requestPasswordReset', { email: 'test@example.com' })).status, 200);
     const resetCode = emailPayload.text.match(/\\b\\d{6}\\b/)[0];
