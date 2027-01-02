@@ -103,7 +103,7 @@ function SixDigitCodeInput({ code, setCode, readOnly = false }: { code: string; 
         value={code[index] || ''}
         readOnly={readOnly}
         required={index === 0}
-        aria-label={\`Digit \${index + 1} of 6\`}
+        aria-label={'Digit ' + (index + 1) + ' of 6'}
         autoComplete={index === 0 ? 'one-time-code' : 'off'}
         onChange={event => updateDigit(index, event.target.value)}
         onKeyDown={event => {
