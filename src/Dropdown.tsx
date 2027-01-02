@@ -17,7 +17,7 @@ export function Dropdown({ label, options, value, onChange, disabled, custom }: 
   return <div className="drop" ref={root}><span id={id}>{label}</span>
     <button type="button" ref={button} className="trigger" aria-haspopup="listbox" aria-expanded={open} aria-label={label} disabled={disabled} onClick={() => { setOpen(!open); setSearch(''); setActive(0); }}>
       {options.find(o => o[0] === value)?.[1] ?? (value || 'Zgjidhni')}</button>
-    {open && <div className="panel"><input autoFocus role="combobox" aria-expanded="true" aria-controls={id + 'list'} aria-activedescendant={`${id}-${active}`} aria-label={'Kërko ' + label} placeholder="Type to search" value={search}
+    {open && <div className="panel"><input autoFocus role="combobox" aria-expanded="true" aria-controls={id + 'list'} aria-activedescendant={`${id}-${active}`} aria-label={'Kërko ' + label} placeholder="Shkruani për të kërkuar" value={search}
       onChange={e => { setSearch(e.target.value); setActive(0); }} onKeyDown={e => {
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setActive(Math.max(0, Math.min(found.length - 1, active + (e.key === 'ArrowDown' ? 1 : -1)))); }
         if (e.key === 'Enter') { e.preventDefault(); if (found[active]) pick(found[active][0]); }
