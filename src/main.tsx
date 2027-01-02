@@ -5,7 +5,7 @@ import { Dropdown, usePlaces } from './Dropdown';
 import './style.css';
 
 type Listing = { id: number; shop: string; country: string; city: string; address: string; has_photo: boolean; title: string; about: string; allergens: string; price: number; left_count: number; until: string };
-const ERRORS: Record<number, string> = { 401: 'Wrong shop password.', 404: 'Code not found or already used.', 413: 'That photo is too big.', 415: 'That photo could not be used.', 409: 'That one is gone.', 429: 'Too many tries. Wait ten minutes.', 503: 'This is not set up yet. Check the server settings.' };
+const ERRORS: Record<number, string> = { 401: 'Wrong shop password.', 402: 'Your subscription has ended.', 404: 'Code not found or already used.', 413: 'That photo is too big.', 415: 'That photo could not be used.', 409: 'That one is gone.', 429: 'Too many tries. Wait ten minutes.', 503: 'This is not set up yet. Check the server settings.' };
 async function api(action: string, body: object) {
   const res = await fetch('/api/' + action, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
   if (!res?.ok) throw new Error(ERRORS[res?.status ?? 0] ?? 'That did not work. Check the fields and try again.');
