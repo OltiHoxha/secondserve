@@ -70,27 +70,17 @@ test('email verification protects customer, shop and admin logins; remembered de
     }, adminCookie);
     assert.equal(created.status, 200);
 
-    const shopChallenge = await post('login', { role: 'shop', name: 'Furra', password: shopPassword });
-    assert.equal(shopChallenge.status, 200);
-    const shopChallengeData = await shopChallenge.json();
-    assert.equal(shopChallengeData.verificationRequired, true);
-    assert.match(emailPayload.to, /furra@example.com/);
-    const shopCode = emailPayload.text.match(/\b\d{6}\b/)[0];
-    const shop = await post('verifyLogin', { challengeId: shopChallengeData.challengeId, code: shopCode, rememberDevice: true });
-    assert.equal(shop.status, 200);
-    const shopCookie = cookiePair(shop);
-    const shopDevice = deviceCookie(shop);
-
-    // A remembered device skips the email code, but the password is still required.
-    const rememberedShopLogin = await post('login', { role: 'shop', name: 'Furra', password: shopPassword }, shopDevice);
-    assert.equal(rememberedShopLogin.status, 200);
-    assert.equal((await rememberedShopLogin.json()).verificationRequired, undefined);
-    const shopSession = cookiePair(rememberedShopLogin);
-    assert.ok(shopSession.includes('resqo_session='));
+    const shopLogin = await post('login', { role: 'shop', name: 'Furra', password: shopPassword });
+    assert.equal(shopLogin.status, 200);
+    assert.equal((await shopLogin.json()).verificationRequired, undefined);
+    const shopCookie = sessionCookie(shopLogin);
+    assert.ok(shopCookie.startsWith('resqo_session='));
 
     const listing = { title: 'Bread', about: 'Fresh.', allergens: 'gluten', price: '2', count: '2', minutes: '20' };
     assert.equal((await post('publish', listing, shopCookie)).status, 200);
-    assert.equal((await post('reserve', { id: 1 })).status, 401);
+    assert.equal((await post('deleteMyOffer', { id: 1 }, shopCookie)).status, 200);
+    assert.equal((await post('publish', listing, shopCookie)).status, 200);
+    assert.equal((await post('reserve', { id: 2 })).status, 401);
 
     assert.equal((await post('registerCustomer', { email: 'bad@example.com', password: 'short7!', confirmPassword: 'short7!' })).status, 400);
     assert.equal((await post('registerCustomer', { email: 'mismatch@example.com', password: customerPassword, confirmPassword: 'DifferentPass123!' })).status, 400);
@@ -101,7 +91,6 @@ test('email verification protects customer, shop and admin logins; remembered de
     const verified = await post('verifyCustomerRegistration', { email: 'test@example.com', code: registrationCode });
     assert.equal(verified.status, 200);
     const customerCookie = sessionCookie(verified);
-    console.log('registration session debug', { customerCookie, cookies: cookieHeader(verified), sessions: await db.q('SELECT role,mfa_verified FROM sessions') });
     assert.equal((await post('reserve', { id: 1 }, customerCookie)).status, 200);
     assert.equal((await post('reserve', { id: 1 }, customerCookie)).status, 409);
     const customerReservations = await post('customerReservations', {}, customerCookie);
@@ -152,7 +141,6 @@ test('email verification protects customer, shop and admin logins; remembered de
     assert.equal(offers.length, 1);
     assert.equal((await post('deleteOffer', { id: offers[0].id }, shopCookie)).status, 401);
     assert.equal((await post('deleteOffer', { id: offers[0].id }, adminCookie)).status, 200);
-    assert.equal((await post('setShopEmail', { id: 1, email: 'new-furra@example.com' }, adminCookie)).status, 200);
 
     const crossSite = await fetch(base + 'me', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://attacker.example' }, body: '{}' });
     assert.equal(crossSite.status, 403);
@@ -197,7 +185,7 @@ test('customer and shop account deletion removes related data and restores uncol
     const adminCookie = cookiePair(admin);
 
     assert.equal((await post('createShop', {
-      name: 'Deletion Test Shop', email: 'delete-shop@example.com', password: 'ShopPassword123!',
+      name: 'Deletion Test Shop', password: 'ShopPassword123!',
       country: 'XK', city: 'Pristina', address: 'Test Street 1'
     }, adminCookie)).status, 200);
     const shopLogin = await loginAndVerify({ role: 'shop', name: 'Deletion Test Shop', password: 'ShopPassword123!' });
