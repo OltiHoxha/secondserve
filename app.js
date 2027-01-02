@@ -42,7 +42,8 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
         await db.q("DELETE FROM customer_password_resets WHERE expires_at < now()");
         await db.q("DELETE FROM login_challenges WHERE expires_at < now()");
         await db.q("DELETE FROM trusted_devices WHERE expires_at < now()");
-        await db.q("DELETE FROM offers WHERE until < now() - interval '1 day' AND NOT EXISTS (SELECT 1 FROM claims WHERE claims.offer=offers.id)");
+        await db.q("DELETE FROM claims WHERE expires_at <= now()");
+        await db.q("DELETE FROM offers WHERE (deleted_at IS NOT NULL OR until < now() - interval '1 day') AND NOT EXISTS (SELECT 1 FROM claims WHERE claims.offer=offers.id)");
       }
     }
   }
@@ -401,40 +402,36 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
     myOffers: async (b, ip, req) => {
       const account = await session(req, 'shop');
       await limit('shop-list-offers:' + account.shop_id, 60, 600);
-      return { offers: await db.q('SELECT id,title,price::float,left_count,until FROM offers WHERE shop=$1 ORDER BY until DESC LIMIT 100', [account.name]) };
+      return { offers: await db.q('SELECT id,title,price::float,left_count,until FROM offers WHERE shop=$1 AND deleted_at IS NULL ORDER BY until DESC LIMIT 100', [account.name]) };
     },
     deleteMyOffer: async (b, ip, req) => {
       const account = await session(req, 'shop');
       await limit('shop-delete-listing:' + account.shop_id, 30, 600);
       const id = Number(b.id);
       if (!Number.isSafeInteger(id) || id < 1) throw 400;
-      const [deleted] = await db.q(`WITH target AS MATERIALIZED (SELECT id FROM offers WHERE id=$1 AND shop=$2 FOR UPDATE),
-        removed_claims AS (DELETE FROM claims WHERE offer IN (SELECT id FROM target) RETURNING offer),
-        removed_offer AS (DELETE FROM offers WHERE id IN (SELECT id FROM target) AND (SELECT count(*) FROM removed_claims)>=0 RETURNING id)
-        SELECT id FROM removed_offer`, [id, account.name]);
-      if (!deleted) throw 404;
+      const [hidden] = await db.q('UPDATE offers SET deleted_at=COALESCE(deleted_at,now()) WHERE id=$1 AND shop=$2 AND deleted_at IS NULL RETURNING id', [id, account.name]);
+      if (!hidden) throw 404;
       return {};
     },
         adminOffers: async (b, ip, req) => {
       await session(req,'admin');
       await limit('admin-list-offers:' + ip, 60, 600);
-      return { offers: await db.q('SELECT id,shop,country,city,address,title,price::float,left_count,until FROM offers WHERE until>now() ORDER BY until DESC LIMIT 500') };
+      return { offers: await db.q('SELECT id,shop,country,city,address,title,price::float,left_count,until FROM offers WHERE until>now() AND deleted_at IS NULL ORDER BY until DESC LIMIT 500') };
     },
     deleteOffer: async (b, ip, req) => {
       await session(req,'admin');
       await limit('admin-delete-listing:' + ip, 30, 600);
       const id=Number(b.id); if(!Number.isSafeInteger(id)||id<1) throw 400;
-      const [deleted]=await db.q(`WITH target AS MATERIALIZED (SELECT id FROM offers WHERE id=$1 FOR UPDATE),
-        removed_claims AS (DELETE FROM claims WHERE offer IN (SELECT id FROM target) RETURNING offer),
-        removed_offer AS (DELETE FROM offers WHERE id IN (SELECT id FROM target) AND (SELECT count(*) FROM removed_claims)>=0 RETURNING id)
-        SELECT id FROM removed_offer`,[id]);
-      if(!deleted) throw 404;
+      const [hidden]=await db.q('UPDATE offers SET deleted_at=COALESCE(deleted_at,now()) WHERE id=$1 AND deleted_at IS NULL RETURNING id',[id]);
+      if(!hidden) throw 404;
       return {};
     },
         customerReservations: async (b, ip, req) => {
       const account = await session(req, 'customer');
       await limit('customer-reservations:' + account.customer_id, 60, 600);
-      return { reservations: await db.q(`SELECT c.code, c.collected, o.id, o.shop, o.title, o.address, o.city, o.until FROM claims c JOIN offers o ON o.id=c.offer WHERE c.customer_id=$1 ORDER BY c.created_at DESC LIMIT 200`, [account.customer_id]) };
+      await db.q('DELETE FROM claims WHERE expires_at <= now()');
+      await db.q('DELETE FROM offers WHERE deleted_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM claims WHERE claims.offer=offers.id)');
+      return { reservations: await db.q(`SELECT c.code, c.collected, o.id, o.shop, o.title, o.address, o.city, o.until, c.expires_at FROM claims c JOIN offers o ON o.id=c.offer WHERE c.customer_id=$1 AND c.expires_at>now() ORDER BY c.created_at DESC LIMIT 200`, [account.customer_id]) };
     },
     cancelReservation: async (b, ip, req) => {
       const account=await session(req,'customer');
@@ -443,10 +440,10 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
       if(!/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(code)) throw 400;
       const [result]=await db.q(`WITH removed AS (
         DELETE FROM claims c USING offers o
-        WHERE c.offer=o.id AND c.code=$1 AND c.customer_id=$2 AND c.collected=false AND o.until>now()
+        WHERE c.offer=o.id AND c.code=$1 AND c.customer_id=$2 AND c.collected=false AND c.expires_at>now()
         RETURNING c.offer
       ), restored AS (
-        UPDATE offers SET left_count=left_count+1 WHERE id IN (SELECT offer FROM removed) RETURNING id
+        UPDATE offers SET left_count=left_count+1 WHERE id IN (SELECT offer FROM removed) AND deleted_at IS NULL AND until>now() RETURNING id
       ) SELECT (SELECT count(*)::int FROM removed) AS cancelled, (SELECT count(*)::int FROM restored) AS restored`,[code,account.customer_id]);
       if(!result?.cancelled) throw 409;
       return {cancelled:true};
@@ -457,7 +454,7 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
       const offerId=Number(b.id); if(!Number.isSafeInteger(offerId)||offerId<1) throw 400;
       const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
       const code=Array.from({length:8},()=>chars[randomInt(chars.length)]).join('');
-      const [row]=await db.q(`WITH taken AS (UPDATE offers SET left_count=left_count-1 WHERE id=$1 AND left_count>0 AND until>now() AND NOT EXISTS (SELECT 1 FROM claims WHERE claims.offer=offers.id AND claims.customer_id=$3) RETURNING id)
+      const [row]=await db.q(`WITH taken AS (UPDATE offers SET left_count=left_count-1 WHERE id=$1 AND left_count>0 AND until>now() AND deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM claims WHERE claims.offer=offers.id AND claims.customer_id=$3) RETURNING id)
         INSERT INTO claims (code,offer,customer_id) SELECT $2,id,$3 FROM taken RETURNING code`,[offerId,code,account.customer_id]);
       if(!row) throw 409; return row;
     },
@@ -492,7 +489,7 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
       const code=typeof b.code==='string'?b.code.trim().toUpperCase():'';
       if(!/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(code)) throw 400;
       const [row]=await db.q(`UPDATE claims SET collected=true WHERE code=$1 AND NOT collected
-        AND offer IN (SELECT id FROM offers WHERE shop=$2) RETURNING code`,[code,account.name]);
+        AND expires_at>now() AND offer IN (SELECT id FROM offers WHERE shop=$2) RETURNING code`,[code,account.name]);
       if(!row) throw 404;
       return {};
     }
@@ -512,12 +509,12 @@ export function createHandler(db, { adminPassword, adminEmail, customerPasswordS
       await limit('api-global:' + ip, 180, 60);
       if(req.method==='GET'&&action==='offers'){
         await limit('api-offers:' + ip, 60, 60);
-        return send(200,{offers:await db.q(`SELECT id,shop,country,city,address,title,about,allergens,price::float,left_count,until,photo IS NOT NULL AS has_photo FROM offers WHERE until>now() ORDER BY until LIMIT 200`),saved:(await db.q('SELECT count(*)::int AS n FROM claims WHERE collected'))[0].n});
+        return send(200,{offers:await db.q(`SELECT id,shop,country,city,address,title,about,allergens,price::float,left_count,until,photo IS NOT NULL AS has_photo FROM offers WHERE until>now() AND deleted_at IS NULL ORDER BY until LIMIT 200`),saved:(await db.q('SELECT count(*)::int AS n FROM claims WHERE collected'))[0].n});
       }
       if(req.method==='GET'&&action==='photo'){
         await limit('api-photo:' + ip, 90, 60);
         const id=Number(url.searchParams.get('id'));if(!Number.isSafeInteger(id)||id<1)throw 400;
-        const [row]=await db.q('SELECT photo FROM offers WHERE id=$1 AND until>now()',[id]);if(!row?.photo)throw 404;
+        const [row]=await db.q('SELECT photo FROM offers WHERE id=$1 AND until>now() AND deleted_at IS NULL',[id]);if(!row?.photo)throw 404;
         res.writeHead(200,{'content-type':'image/jpeg','cache-control':'public,max-age=300','x-content-type-options':'nosniff'});return res.end(Buffer.from(row.photo));
       }
       if(req.method!=='POST'||!Object.hasOwn(routes,action)||req.headers['content-type']!=='application/json') throw 404;
