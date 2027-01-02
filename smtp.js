@@ -4,6 +4,7 @@ import { createInterface } from 'node:readline';
 export async function sendSmtpEmail({ host = 'smtp.gmail.com', port = 465, user, pass, from, to, subject, html, text }) {
   if (!user || !pass || !from) throw new Error('SMTP settings are incomplete');
   const socket = tls.connect({ host, port: Number(port), servername: host });
+  socket.setTimeout(12000, () => socket.destroy(new Error('SMTP connection timed out')));
   const reader = createInterface({ input: socket, crlfDelay: Infinity });
   const iterator = reader[Symbol.asyncIterator]();
   const response = async () => {
