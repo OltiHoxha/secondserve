@@ -209,7 +209,7 @@ function Shop() {
       <label>What is left?<input value={f.title} onChange={e=>set(x=>({...x,title:e.target.value}))} required maxLength={60}/></label>
       <label>Short description<input value={f.about} onChange={e=>set(x=>({...x,about:e.target.value}))} required maxLength={200}/></label>
       <label>Allergens (write none if none)<input value={f.allergens} onChange={e=>set(x=>({...x,allergens:e.target.value}))} required maxLength={100}/></label>
-      <label>Price in euros<input type="number" min="0" step="0.01" value={f.price} onChange={e=>set(x=>({...x,price:e.target.value}))} required/></label>
+      <p className="fine"><strong>Offer a reduced price.</strong> Resqo is for surplus food, so your listing price should be lower than the usual in-store price. Make the discount worthwhile for customers.</p><label>Discounted price in euros<input type="number" min="0" step="0.01" value={f.price} onChange={e=>set(x=>({...x,price:e.target.value}))} required/></label>
       <label>Portions<input type="number" min="1" max="50" step="1" value={f.count} onChange={e=>set(x=>({...x,count:e.target.value}))} required/></label>
       <label>Minutes until pickup closes (5 to 1440)<input type="number" min="5" max="1440" step="1" value={f.minutes} onChange={e=>set(x=>({...x,minutes:e.target.value}))} required/></label>
       {Number(f.minutes)>0&&<p className="fine">Ends at {new Date(Date.now()+Number(f.minutes)*60000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</p>}
@@ -327,7 +327,7 @@ function App() {
         <a href="/legal" onClick={() => setMobileMenuOpen(false)}>Legal</a>
       </div>
     </nav>
-    <header><canvas ref={canvas} aria-hidden="true" /><h1>Good food.<br />Second chance.</h1><p>Reserve today’s unsold food from shops near you, before it gets thrown away.</p><p className="pickup-announcement"><strong>Pickup only — no delivery.</strong> Every reservation must be collected in person from the shop shown on the listing.</p><a className="cta" href="#food">See what’s left</a></header>
+    <header><canvas ref={canvas} aria-hidden="true" /><h1>Good food.<br />Second chance.</h1><p>Reserve today’s unsold food from shops near you at reduced prices, before it gets thrown away.</p><p className="pickup-announcement"><strong>Pickup only — no delivery.</strong> Every reservation must be collected in person from the shop shown on the listing.</p><a className="cta" href="#food">See what’s left</a></header>
     <section className="steps reveal">{[['Shops list', 'A bakery posts what did not sell.'], ['You reserve', 'Take a portion and get a pickup code.'], ['Nothing wasted', 'Show the code, pay at the counter.']].map(([t, d], i) => <div key={t}><i>{i + 1}</i><h3>{t}</h3><p>{d}</p></div>)}</section>
     <section id="account" className="reveal access-section customer-access"><h2>Your account</h2><p className="access-intro">Reserve food and keep track of your pickups.</p><div className="access-panel"><span className="access-kicker">CUSTOMER</span><Customer account={customer} onLogin={async account=>{setCustomer(account);if(account)await refreshReservations();else setReservations([]);}} /></div></section>
     <section id="food" className="reveal">
